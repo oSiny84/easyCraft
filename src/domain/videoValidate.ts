@@ -3,8 +3,8 @@ import { BOLD_FONT_IDS, FONT_IDS, LIMITS } from './limits';
 import { concurrencyProblem, totalMs } from './timeline';
 import { fail, type Failure } from './types';
 import { ASSET_ID, COLOR, ISO_DATE, UUID, codePoints, isBlankText, onlyKeys } from './validate';
-import { CANVAS, CLIP_SPEEDS, MEDIA_MIMES, VIDEO_FPS, VIDEO_LIMITS, VIDEO_SCHEMA_VERSION, VOLUMES } from './videoLimits';
-import type { AudioSettings, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeOverlay, Overlay, VideoProject, VideoProjectContent } from './videoTypes';
+import { CANVAS, CLIP_SPEEDS, MEDIA_MIMES, SOUND_RATE, SOUND_VOLUMES, VIDEO_FPS, VIDEO_LIMITS, VIDEO_SCHEMA_VERSION, VOLUMES } from './videoLimits';
+import type { AudioSettings, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeOverlay, Overlay, SoundInfo, SoundOverlay, UserSound, VideoProject, VideoProjectContent, VisualOverlay } from './videoTypes';
 
 const invalid = (message: string) => fail('INVALID_VALUE', message);
 const isInt = (value: unknown): value is number => Number.isInteger(value);
@@ -45,13 +45,14 @@ export function checkClip(clip: Clip, media: Media | undefined): Failure | null 
 }
 
 // 자막 높이는 줄 계산 전에는 모르므로 개행 수로 구한 최소 높이를 쓴다(슬라이드 elementBounds와 같다). 캔버스와 겹치는지만 판단한다.
-export function overlayBounds(overlay: Overlay) {
+// 효과음은 좌표가 없어 이 함수를 쓰지 않는다.
+export function overlayBounds(overlay: VisualOverlay) {
   if (overlay.type === 'meme') return { left: overlay.x, top: overlay.y, right: overlay.x + overlay.width, bottom: overlay.y + overlay.height };
   const lines = overlay.text.split('\n').length;
   return { left: overlay.x, top: overlay.y, right: overlay.x + overlay.width, bottom: overlay.y + lines * overlay.fontSize * overlay.lineHeight };
 }
 
-function checkPosition(overlay: Overlay, canvas: Canvas): Failure | null {
+function checkPosition(overlay: VisualOverlay, canvas: Canvas): Failure | null {
   if (!inRange(overlay.x, -canvas.width, canvas.width * 2) || !inRange(overlay.y, -canvas.height, canvas.height * 2)) return invalid('위치가 허용 범위를 벗어났어요.');
   const box = overlayBounds(overlay);
   if (box.right <= 0 || box.bottom <= 0 || box.left >= canvas.width || box.top >= canvas.height) return invalid('화면 밖으로 완전히 나갈 수 없어요.');
@@ -95,10 +96,37 @@ function checkMeme(overlay: MemeOverlay, canvas: Canvas, catalog: BuiltinCatalog
   return checkPosition(overlay, canvas);
 }
 
-export function checkOverlay(overlay: Overlay, canvas: Canvas, total: number, catalog: BuiltinCatalog): Failure | null {
+// 사용자 소리 정보(효과음 2단계). 바이트 수는 48kHz 16비트 WAV의 머리 44바이트 + 표본 수 × 채널 × 2와 맞아야 한다(길이는 반올림한 ms라 ±반 ms 허용).
+export function checkUserSound(sound: UserSound): Failure | null {
+  if (!sound || typeof sound !== 'object') return fail('ASSET_INVALID', '내 효과음 정보가 올바르지 않아요.');
+  if (onlyKeys(sound, ['id', 'byteLength', 'durationMs', 'channels'], '내 효과음')) return fail('ASSET_INVALID', '내 효과음 정보에 알 수 없는 값이 있어요.');
+  if (typeof sound.id !== 'string' || !ASSET_ID.test(sound.id)) return fail('ASSET_INVALID', '내 효과음 ID가 올바르지 않아요.');
+  if (sound.channels !== 1 && sound.channels !== 2) return fail('ASSET_INVALID', '내 효과음 채널 수가 올바르지 않아요.');
+  if (!isInt(sound.durationMs) || sound.durationMs < VIDEO_LIMITS.userSoundMinMs) return fail('ASSET_INVALID', '내 효과음 길이가 올바르지 않아요.');
+  if (sound.durationMs > VIDEO_LIMITS.userSoundMaxMs) return fail('LIMIT_EXCEEDED', '효과음은 15초까지 넣을 수 있어요.');
+  const data = sound.byteLength - 44, frameBytes = sound.channels * 2;
+  if (!isInt(sound.byteLength) || data <= 0 || data % frameBytes !== 0 || Math.abs(data / frameBytes - (sound.durationMs * SOUND_RATE) / 1000) > SOUND_RATE / 2000) return fail('ASSET_INVALID', '내 효과음 파일 크기가 올바르지 않아요.');
+  return null;
+}
+
+// 효과음(계약 §3 효과음): 길이는 소리 길이와 같아야 하고, 시작만 작품 안이면 된다(끝은 넘을 수 있고 작품 끝에서 잘린다).
+// 1~60초 규칙은 받지 않는다(효과음은 대부분 1초보다 짧다). sound는 내장 목록과 작품의 soundManifest를 함께 찾는 함수다.
+function checkSound(overlay: SoundOverlay, total: number, sound: (id: string) => SoundInfo | undefined): Failure | null {
+  const keys = onlyKeys(overlay, ['id', 'type', 'startMs', 'durationMs', 'soundId', 'volume'], '효과음');
+  if (keys) return keys;
+  const info = typeof overlay.soundId === 'string' ? sound(overlay.soundId) : undefined;
+  if (!info) return fail('ASSET_MISSING', '효과음을 찾을 수 없어요.');
+  if (!isInt(overlay.startMs) || overlay.startMs < 0 || overlay.startMs >= total) return invalid('효과음 시작 시각이 영상 길이를 벗어났어요.');
+  if (overlay.durationMs !== info.durationMs) return invalid('효과음 길이가 소리 길이와 달라요.');
+  if (!SOUND_VOLUMES.includes(overlay.volume)) return invalid('효과음 크기 값이 올바르지 않아요.');
+  return null;
+}
+
+export function checkOverlay(overlay: Overlay, canvas: Canvas, total: number, catalog: BuiltinCatalog, sound: (id: string) => SoundInfo | undefined = catalog.sfx): Failure | null {
   if (!overlay || typeof overlay !== 'object') return invalid('자막·밈 형식이 올바르지 않아요.');
   if (typeof overlay.id !== 'string' || !UUID.test(overlay.id)) return invalid('자막·밈 ID가 올바르지 않아요.');
-  if (overlay.type !== 'caption' && overlay.type !== 'meme') return invalid('알 수 없는 자막·밈 종류예요.');
+  if (overlay.type !== 'caption' && overlay.type !== 'meme' && overlay.type !== 'sound') return invalid('알 수 없는 자막·밈 종류예요.');
+  if (overlay.type === 'sound') return checkSound(overlay, total, sound);
   const time = checkOverlayTime(overlay, total);
   if (time) return time;
   return overlay.type === 'caption' ? checkCaption(overlay, canvas) : checkMeme(overlay, canvas, catalog);
@@ -142,11 +170,25 @@ export function checkVideoContent(content: VideoProjectContent, catalog: Builtin
   const total = totalMs(content.clips);
   if (!Number.isSafeInteger(total)) return invalid('영상 길이가 올바르지 않아요.');
 
+  // 사용자 소리 목록(선택 필드). undefined는 없는 것과 같다.
+  const userSounds = new Map<string, UserSound>();
+  if (content.soundManifest !== undefined) {
+    if (!Array.isArray(content.soundManifest)) return invalid('내 효과음 목록 형식이 올바르지 않아요.');
+    if (content.soundManifest.length > VIDEO_LIMITS.userSounds) return fail('LIMIT_EXCEEDED', '한 작품에는 내 효과음을 30가지까지 넣을 수 있어요.');
+    for (const item of content.soundManifest) {
+      const problem = checkUserSound(item);
+      if (problem) return problem;
+      if (userSounds.has(item.id)) return fail('ASSET_INVALID', '내 효과음이 중복되어 있어요.');
+      userSounds.set(item.id, item);
+    }
+  }
+  const soundInfo = (id: string): SoundInfo | undefined => ASSET_ID.test(id) ? userSounds.get(id) : catalog.sfx(id);
+
   if (content.overlays.length > VIDEO_LIMITS.overlays) return fail('LIMIT_EXCEEDED', '자막·밈을 더 넣을 수 없어요.');
   if (!content.clips.length && content.overlays.length) return invalid('영상이 없으면 자막·밈도 없어야 해요.');
   const canvas = CANVAS[content.orientation];
   for (const overlay of content.overlays) {
-    const problem = checkOverlay(overlay, canvas, total, catalog);
+    const problem = checkOverlay(overlay, canvas, total, catalog, soundInfo);
     if (problem) return problem;
     if (ids.has(overlay.id)) return invalid('자막·밈 ID가 중복되어 있어요.');
     ids.add(overlay.id);
@@ -161,7 +203,7 @@ export function validateVideoProject(value: unknown, catalog: BuiltinCatalog): {
   const project = value as VideoProject;
   if (typeof project.schemaVersion === 'number' && project.schemaVersion > VIDEO_SCHEMA_VERSION) return fail('UNSUPPORTED_VERSION', '더 새로운 버전에서 만든 작품이라 열 수 없어요.');
   if (project.schemaVersion !== VIDEO_SCHEMA_VERSION) return invalid('영상 작품 버전이 올바르지 않아요.');
-  const keys = onlyKeys(project, ['schemaVersion', 'kind', 'id', 'title', 'revision', 'createdAt', 'updatedAt', 'orientation', 'fps', 'clips', 'overlays', 'audio', 'mediaManifest'], '영상 작품');
+  const keys = onlyKeys(project, ['schemaVersion', 'kind', 'id', 'title', 'revision', 'createdAt', 'updatedAt', 'orientation', 'fps', 'clips', 'overlays', 'audio', 'mediaManifest', 'soundManifest'], '영상 작품');
   if (keys) return keys;
   if (project.kind !== 'video') return invalid('영상 작품이 아니에요.');
   if (typeof project.id !== 'string' || !UUID.test(project.id)) return invalid('작품 ID가 올바르지 않아요.');

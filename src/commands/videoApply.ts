@@ -1,12 +1,12 @@
-// 영상 계약 §4의 편집 명령 19개. 입력을 검사한 뒤 새 내용을 만들고, 바뀌지 않은 부분은 이전 객체를 그대로 공유한다.
+// 영상 계약 §4의 편집 명령 21개. 입력을 검사한 뒤 새 내용을 만들고, 바뀌지 않은 부분은 이전 객체를 그대로 공유한다.
 // 결과 내용은 checkVideoContent를 통과해야 하며 잘못된 요청은 부분 적용하지 않는다. DOM에 의존하지 않는다.
 import { codePoints, isBlankText, normalizeColor, normalizeText } from '../domain/validate';
 import { fail, type Failure, type TextAlign } from '../domain/types';
 import { clipLength, clipStarts, locate, memeLimit, normalizeFps, totalMs, workOffset } from '../domain/timeline';
 import { CANVAS, CLIP_SPEEDS, VIDEO_LIMITS } from '../domain/videoLimits';
-import { checkMedia, checkVideoContent, overlayBounds } from '../domain/videoValidate';
+import { checkMedia, checkUserSound, checkVideoContent, overlayBounds } from '../domain/videoValidate';
 import { DEFAULT_LENGTH_LIMIT_MS, growsPast, limitsFor, tooBigMedia, tooBigTotal, tooLongMedia, tooLongWork, type LengthLimit } from '../domain/videoLength';
-import type { AudioSettings, Backdrop, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeKind, MemeOverlay, Overlay, VideoFocus, VideoProjectContent } from '../domain/videoTypes';
+import type { AudioSettings, Backdrop, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeKind, MemeOverlay, Overlay, SoundOverlay, SoundVolume, UserSound, VideoFocus, VideoProjectContent, VisualOverlay } from '../domain/videoTypes';
 
 type CaptionStyle = { fontId: string; fontSize: number; bold: boolean; color: string; align: TextAlign; lineHeight: number; backdrop: Backdrop };
 
@@ -30,7 +30,11 @@ export type VideoCommand =
   | { type: 'duplicateOverlay'; overlayId: string }
   | { type: 'deleteOverlay'; overlayId: string }
   | { type: 'setMemeSound'; overlayId: string; soundOn: boolean }
-  | { type: 'setAudio'; originalVolume?: AudioSettings['originalVolume']; musicId?: string | null; musicVolume?: AudioSettings['musicVolume'] };
+  | { type: 'setAudio'; originalVolume?: AudioSettings['originalVolume']; musicId?: string | null; musicVolume?: AudioSettings['musicVolume'] }
+  // 효과음(2026-12-04): 내장 효과음을 startMs에 넣는다. 길이는 목록의 소리 길이로 채운다(계약 §3 효과음).
+  // 사용자 소리면 userSound를 함께 넘겨 같은 명령에서 soundManifest에 등록한다(되돌리면 등록도 돌아간다). 바이트는 이미 저장소에 있어야 한다.
+  | { type: 'addSound'; soundId: string; startMs: number; volume: SoundVolume; userSound?: UserSound }
+  | { type: 'setSoundVolume'; overlayId: string; volume: SoundVolume };
 
 export type VideoApplied = { ok: true; content: VideoProjectContent; focus: VideoFocus; changed: boolean; adjustedOverlays?: number };
 // lengthLimit: 이 브라우저의 영상 길이 한도 설정(ms, null은 무제한, 없으면 기본 10분). 작품을 늘리는 명령만 쓴다(계약 §5).
@@ -40,14 +44,26 @@ const invalid = (message: string) => fail('INVALID_VALUE', message);
 const unchanged = (content: VideoProjectContent, focus: VideoFocus): VideoApplied => ({ ok: true, content, focus, changed: false });
 const noClip = () => invalid('영상 조각을 찾을 수 없어요.');
 const noOverlay = () => invalid('자막·밈을 찾을 수 없어요.');
+// 효과음은 좌표가 없어 화면에서 옮기거나 크기를 바꾸지 않는다.
+const soundNotOnScreen = () => invalid('효과음은 화면에서 움직이지 않아요. 아래 타임라인의 막대를 끌어 옮겨 주세요.');
 const clipFocus = (id: string): VideoFocus => ({ kind: 'clip', id });
 const overlayFocus = (id: string): VideoFocus => ({ kind: 'overlay', id });
 
 function validIndex(index: unknown, length: number) { return Number.isInteger(index) && (index as number) >= 0 && (index as number) < length; }
 function move<T>(items: readonly T[], from: number, to: number): T[] { const next = [...items]; const [item] = next.splice(from, 1); next.splice(to, 0, item); return next; }
 
+// 효과음 요소가 더 쓰지 않는 사용자 소리를 목록에서 뺀다. 다 빠지면 필드를 undefined로 둔다(저장할 때 빠져 앞 버전이 연다).
+function pruneSounds(content: VideoProjectContent): VideoProjectContent {
+  if (content.soundManifest === undefined) return content;
+  const used = new Set(content.overlays.flatMap(overlay => overlay.type === 'sound' ? [overlay.soundId] : []));
+  const kept = content.soundManifest.filter(item => used.has(item.id));
+  if (kept.length === content.soundManifest.length && kept.length) return content;
+  return { ...content, soundManifest: kept.length ? kept : undefined };
+}
+
 // 결과 전체를 검사해 통과할 때만 바뀐 문서를 돌려준다.
-function finish(content: VideoProjectContent, focus: VideoFocus, catalog: BuiltinCatalog, adjustedOverlays?: number): VideoApplied | Failure {
+function finish(next: VideoProjectContent, focus: VideoFocus, catalog: BuiltinCatalog, adjustedOverlays?: number): VideoApplied | Failure {
+  const content = pruneSounds(next);
   const problem = checkVideoContent(content, catalog);
   if (problem) return problem;
   return adjustedOverlays ? { ok: true, content, focus, changed: true, adjustedOverlays } : { ok: true, content, focus, changed: true };
@@ -75,7 +91,8 @@ function follow(before: readonly Clip[], after: readonly Clip[], overlays: reado
     }
     if (startMs === null) { adjusted++; continue; }
     let durationMs = overlay.durationMs;
-    if (startMs + durationMs > total) {
+    // 효과음은 길이가 소리 길이로 정해져 있고 작품 끝을 넘어도 된다(작품 끝에서 잘려 난다). 줄이거나 지우지 않는다.
+    if (overlay.type !== 'sound' && startMs + durationMs > total) {
       durationMs = total - startMs; adjusted++;
       if (durationMs < VIDEO_LIMITS.overlayMinMs) continue;
     }
@@ -98,7 +115,7 @@ function withClips(content: VideoProjectContent, clips: Clip[], focus: VideoFocu
 }
 
 // 복제본이 전체가 들어가는 크기면 화면 안으로 옮긴다(슬라이드 keepInside와 같은 규칙).
-function keepInside(overlay: Overlay, canvas: { width: number; height: number }): Overlay {
+function keepInside(overlay: VisualOverlay, canvas: { width: number; height: number }): VisualOverlay {
   const box = overlayBounds(overlay);
   let dx = 0, dy = 0;
   if (box.right - box.left <= canvas.width) dx = box.left < 0 ? -box.left : box.right > canvas.width ? canvas.width - box.right : 0;
@@ -233,11 +250,13 @@ export function applyVideoCommand(content: VideoProjectContent, command: VideoCo
     case 'moveOverlay': {
       const overlay = findOverlay(command.overlayId);
       if (!overlay) return noOverlay();
+      if (overlay.type === 'sound') return soundNotOnScreen();
       return patchOverlay(content, overlay, { x: command.x, y: command.y }, catalog);
     }
     case 'resizeOverlay': {
       const overlay = findOverlay(command.overlayId);
       if (!overlay) return noOverlay();
+      if (overlay.type === 'sound') return soundNotOnScreen();
       if (overlay.type === 'caption') {
         if (command.height !== undefined) return invalid('자막은 높이를 정하지 않아요.');
         return patchOverlay(content, overlay, { x: command.x, y: command.y, width: command.width, fontSize: command.fontSize } as Partial<CaptionOverlay>, catalog);
@@ -257,6 +276,8 @@ export function applyVideoCommand(content: VideoProjectContent, command: VideoCo
       if (index < 0) return noOverlay();
       if (content.overlays.length + 1 > VIDEO_LIMITS.overlays) return fail('LIMIT_EXCEEDED', '자막·밈을 더 넣을 수 없어요.');
       const source = content.overlays[index];
+      // 효과음 복제는 같은 시각에 같은 소리를 두 번 겹칠 뿐이다. 효과음 칸에서 다시 넣는다.
+      if (source.type === 'sound') return invalid('효과음은 복제하지 않아요. 소리 도구의 효과음 칸에서 다시 넣어 주세요.');
       const copy = keepInside({ ...source, id: context.newId(), x: source.x + 20, y: source.y + 20 }, CANVAS[content.orientation]);
       // 뒤쪽이 앞에 그려지므로 원본 바로 앞은 배열의 다음 위치다.
       const overlays = [...content.overlays]; overlays.splice(index + 1, 0, copy);
@@ -280,6 +301,34 @@ export function applyVideoCommand(content: VideoProjectContent, command: VideoCo
       if (command.musicVolume !== undefined) audio.musicVolume = command.musicVolume;
       if (audio.originalVolume === content.audio.originalVolume && audio.musicId === content.audio.musicId && audio.musicVolume === content.audio.musicVolume) return unchanged(content, null);
       return finish({ ...content, audio }, null, catalog);
+    }
+    case 'addSound': {
+      if (!content.clips.length) return invalid('영상을 먼저 넣어 주세요.');
+      if (content.overlays.length + 1 > VIDEO_LIMITS.overlays) return fail('LIMIT_EXCEEDED', '자막·밈을 더 넣을 수 없어요.');
+      if (typeof command.soundId !== 'string') return invalid('효과음 ID가 올바르지 않아요.');
+      let soundManifest = content.soundManifest;
+      let durationMs: number | undefined;
+      if (command.userSound !== undefined) {
+        // 사용자 소리: 이미 등록된 같은 id면 그 정보를 쓰고, 없으면 등록한다.
+        const problem = checkUserSound(command.userSound);
+        if (problem) return problem;
+        if (command.userSound.id !== command.soundId) return invalid('효과음 ID와 소리 정보가 맞지 않아요.');
+        const known = soundManifest?.find(item => item.id === command.soundId);
+        if (!known) {
+          if ((soundManifest?.length ?? 0) + 1 > VIDEO_LIMITS.userSounds) return fail('LIMIT_EXCEEDED', '한 작품에는 내 효과음을 30가지까지 넣을 수 있어요.');
+          soundManifest = [...(soundManifest ?? []), command.userSound];
+        }
+        durationMs = (known ?? command.userSound).durationMs;
+      } else durationMs = (/^[0-9a-f]{64}$/.test(command.soundId) ? content.soundManifest?.find(item => item.id === command.soundId) : catalog.sfx(command.soundId))?.durationMs;
+      if (durationMs === undefined) return fail('ASSET_MISSING', '효과음을 찾을 수 없어요.');
+      const overlay: SoundOverlay = { id: context.newId(), type: 'sound', startMs: command.startMs, durationMs, soundId: command.soundId, volume: command.volume };
+      return finish({ ...content, overlays: [...content.overlays, overlay], ...(soundManifest !== content.soundManifest ? { soundManifest } : {}) }, overlayFocus(overlay.id), catalog);
+    }
+    case 'setSoundVolume': {
+      const overlay = findOverlay(command.overlayId);
+      if (!overlay) return noOverlay();
+      if (overlay.type !== 'sound') return invalid('효과음이 아니에요.');
+      return patchOverlay(content, overlay, { volume: command.volume }, catalog);
     }
     default: return invalid('알 수 없는 명령이에요.');
   }

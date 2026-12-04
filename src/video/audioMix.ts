@@ -55,6 +55,9 @@ export class AudioReader {
 
   // 48kHz 표본 count개를 out(왼쪽·오른쪽)의 offset부터 gain을 곱해 더한다.
   async addTo(outLeft: Float32Array, outRight: Float32Array, offset: number, count: number, gain: number) {
+    // 원본 표본률은 첫 묶음을 읽어야 안다. 그 전에 비율을 정하면 첫 호출 전체를 48kHz로 읽는다(2026-12-04 수정: 44.1kHz 소리의 첫 0.1초가
+    // 빨리 읽혀 그 뒤가 약 8ms 어긋났고, 소리를 통째로 푸는 가져오기에서는 소리 전체가 짧아졌다).
+    if (!this.ended && this.left.length === 0 && this.position === 0) await this.pull();
     const ratio = (this.rate * this.speed) / MIX_RATE;
     for (let i = 0; i < count; i++) {
       const at = this.position;

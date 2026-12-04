@@ -9,4 +9,4 @@ export function createVideoProject(newId: () => string, now: () => string, title
 
 // 내장 밈·음악 목록. V6에서 public/memes/manifest.json·public/sounds/manifest.json을 읽어 채운다.
 // 그 전에는 비어 있으므로 밈·음악을 참조하는 문서는 ASSET_MISSING으로 열리지 않는다(계약 §5: 목록에 없는 ID 거부).
-export const EMPTY_CATALOG: BuiltinCatalog = { meme: () => undefined, hasMusic: () => false };
+export const EMPTY_CATALOG: BuiltinCatalog = { meme: () => undefined, hasMusic: () => false, sfx: () => undefined };

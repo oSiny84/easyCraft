@@ -8,8 +8,10 @@ import type { ImportReply, ImportRequest } from './mediaWorker';
 import { hasRoomFor } from './mediaStore';
 
 export type Imported = { ok: true; media: Media; thumbnail: Blob | null };
+// 영상 트랙 없이 소리만 든 MP4·WebM. 화면이 소리 가져오기(importSound.ts)로 다시 보낸다.
+export type AudioOnly = Failure & { audioOnly: true };
 
-export async function importMedia(file: Blob, options: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void; lengthLimit?: LengthLimit } = {}): Promise<Imported | Failure> {
+export async function importMedia(file: Blob, options: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void; lengthLimit?: LengthLimit } = {}): Promise<Imported | Failure | AudioOnly> {
   if (file.size === 0) return fail('ASSET_INVALID', '빈 파일이에요.');
   const lengthLimit = options.lengthLimit === undefined ? DEFAULT_LENGTH_LIMIT_MS : options.lengthLimit;
   if (file.size > limitsFor(lengthLimit).mediaBytesMax) return fail('LIMIT_EXCEEDED', tooBigMedia(lengthLimit));
@@ -18,14 +20,15 @@ export async function importMedia(file: Blob, options: { signal?: AbortSignal; o
   const worker = new Worker(new URL('./mediaWorker.ts', import.meta.url), { type: 'module' });
   const send = (message: ImportRequest) => worker.postMessage(message);
   try {
-    return await new Promise<Imported | Failure>(resolve => {
+    return await new Promise<Imported | Failure | AudioOnly>(resolve => {
       const onAbort = () => send({ type: 'cancel' });
       options.signal?.addEventListener('abort', onAbort, { once: true });
       worker.onmessage = (event: MessageEvent<ImportReply>) => {
         const reply = event.data;
         if (reply.type === 'progress') { options.onProgress?.(reply.done, reply.total); return; }
         options.signal?.removeEventListener('abort', onAbort);
-        resolve(reply.type === 'done' && 'media' in reply ? { ok: true, media: reply.media, thumbnail: reply.thumbnail } : reply.type === 'fail' ? fail(reply.code, reply.message) : fail('STORAGE_UNAVAILABLE', '영상을 넣지 못했어요.'));
+        resolve(reply.type === 'done' && 'media' in reply ? { ok: true, media: reply.media, thumbnail: reply.thumbnail }
+          : reply.type === 'fail' ? (reply.audioOnly ? { ...fail(reply.code, reply.message), audioOnly: true as const } : fail(reply.code, reply.message)) : fail('STORAGE_UNAVAILABLE', '영상을 넣지 못했어요.'));
       };
       worker.onerror = () => resolve(fail('STORAGE_UNAVAILABLE', '영상을 넣지 못했어요. 새로고침한 뒤 다시 시도해 주세요.'));
       send({ type: 'import', file, lengthLimit });

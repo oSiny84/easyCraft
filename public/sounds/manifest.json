@@ -96,6 +96,94 @@
       "durationMs": 2400,
       "sha256": "65843581682052818b30d439c2bdf203ec65d9481c1efa90a8430eed8f719c69",
       "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-boom",
+      "label": "쾅",
+      "file": "sfx-boom.wav",
+      "durationMs": 1500,
+      "sha256": "a8c8fcfa7f2c5e4311e0313216dfa0315bb697db13e08d5bf4f6b0c04dab6e31",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-dun",
+      "label": "두둥",
+      "file": "sfx-dun.wav",
+      "durationMs": 1600,
+      "sha256": "119fcfff95f53a5b84d88d0b1f7d203fe0f5b23f76e77342292cffe289070cc3",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-fall",
+      "label": "떨어짐(휘이잉)",
+      "file": "sfx-fall.wav",
+      "durationMs": 1200,
+      "sha256": "f53940003ba245e91961e8a904eda9f219939102b0f2484b4e2adc031735866f",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-levelup",
+      "label": "레벨 업",
+      "file": "sfx-levelup.wav",
+      "durationMs": 950,
+      "sha256": "5447b59be27f56f592075f9eb01629734dc962fff7adcd8b7bfe45ba9f77d570",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-surprise",
+      "label": "깜짝",
+      "file": "sfx-surprise.wav",
+      "durationMs": 450,
+      "sha256": "259a4eeef3a21a157cd273b5a237ee8278382d02f00e03b7abd255621505a5aa",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-siren",
+      "label": "삐뽀",
+      "file": "sfx-siren.wav",
+      "durationMs": 1200,
+      "sha256": "906ad494e73bd1563a2a40fca30fe9426e45b77a327b27f26538be48c8aac7a1",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-coin",
+      "label": "띠링(동전)",
+      "file": "sfx-coin.wav",
+      "durationMs": 550,
+      "sha256": "86522b0aeb595a289ed8f1d0ef9549b2e2a0d3703d78932f797394c205b8704f",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-glass",
+      "label": "쨍그랑",
+      "file": "sfx-glass.wav",
+      "durationMs": 900,
+      "sha256": "467836e99765b1fe6d2f678c4002f597e405c05a07f4e8c243a3e50e54a83021",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-beep",
+      "label": "삐삐(경고)",
+      "file": "sfx-beep.wav",
+      "durationMs": 800,
+      "sha256": "bd448d3dc90819eec2d678c78b68afa0e7449912ab6346641186d9894499129f",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-drumroll",
+      "label": "두구두구",
+      "file": "sfx-drumroll.wav",
+      "durationMs": 2600,
+      "sha256": "273034b343e023f3e02dfcae56061ea15d2e2c1553dec95f400fa26ce4e3302f",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
+    },
+    {
+      "id": "sfx-punch",
+      "label": "퍽",
+      "file": "sfx-punch.wav",
+      "durationMs": 300,
+      "sha256": "e468d841a8e53f77384b843bf2bcfbd6dab16e2c33f5aea9f4a0edd959a9d246",
+      "license": "CanvaCraft 자체 제작 합성음(scripts/make-sounds.mjs). 외부 권리 없음"
     }
   ],
   "music": [

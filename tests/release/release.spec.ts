@@ -454,6 +454,25 @@ test('영상 내보내기: 배포본에서 자막·밈·음악을 넣은 작품�
   expect(seen.errors).toEqual([]); expect(seen.csp).toEqual([]); expect(seen.external).toEqual([]); expect(seen.failed).toEqual([]);
 });
 
+// 효과음 3단계(2026-12-04): 배포본(CSP form-action 'none'·connect-src 'self')에서 '인터넷에서 찾기'가 새 탭으로 검색 사이트를 열어도
+// 앱 페이지가 보내는 외부 요청과 CSP 위반은 0건이다. 실제 사이트에는 접속하지 않는다(컨텍스트에서 가로챈다).
+test('효과음 찾기: 배포본에서 새 탭으로 검색 사이트를 열어도 앱 페이지는 밖으로 요청하지 않는다', async ({ page, context }) => {
+  await context.route('https://pixabay.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: 'blocked in test' }));
+  const seen = watch(page);
+  await page.goto('./');
+  await page.getByRole('button', { name: '영상 만들기' }).click();
+  await page.getByRole('button', { name: '새 작품' }).click();
+  await page.getByRole('dialog', { name: '새 영상 고르기' }).getByRole('button', { name: '쇼츠' }).click();
+  await rail(page, '소리').click();
+  const search = page.getByRole('search', { name: '인터넷에서 효과음 찾기' });
+  await search.getByRole('searchbox', { name: '찾을 효과음' }).fill('폭발');
+  await search.getByRole('button', { name: '인터넷에서 찾기' }).click();
+  const opening = context.waitForEvent('page');
+  await page.getByRole('dialog', { name: '인터넷에서 효과음 찾기' }).getByRole('button', { name: '열기' }).click();
+  expect((await opening).url()).toBe('https://pixabay.com/ko/sound-effects/search/%ED%8F%AD%EB%B0%9C/');
+  expect(seen.errors).toEqual([]); expect(seen.csp).toEqual([]); expect(seen.external).toEqual([]); expect(seen.failed).toEqual([]);
+});
+
 // 애니메이션: 배포본(CSP·하위 경로·나눠 받는 편집기와 Worker 파일·내장 음악)에서 그리고, 다음 장을 만들고, 재생하고, MP4로 내보낸다.
 test('애니메이션 만들기: 배포본에서 장을 만들어 재생하고 음악을 넣어 MP4로 내려받으며, 새로고침해도 돌아온다', async ({ page }) => {
   const seen = watch(page);

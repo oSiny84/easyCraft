@@ -1,6 +1,6 @@
 # CanvaCraft 영상 편집기 V1 데이터·명령·저장·출력 계약
 
-작성일: 2026-11-07. 갱신: 2026-11-09(V2 측정 결과 반영, [VIDEO_PHASE2_RESULTS.md](VIDEO_PHASE2_RESULTS.md))
+작성일: 2026-11-07. 갱신: 2026-11-09(V2 측정 결과 반영, [VIDEO_PHASE2_RESULTS.md](VIDEO_PHASE2_RESULTS.md)), 2026-12-04(효과음 따로 넣기 1단계, 검토서 [VIDEO_SOUND_EFFECTS_REVIEW.md](VIDEO_SOUND_EFFECTS_REVIEW.md))
 
 상태: **V7까지 구현(2026-11-09).** 아래 §9 V3~V7 행에 구현 범위와 미룬 것을 적었다. 원래는 구현 전 계약으로, [VIDEO_EDITOR_PLAN.md](VIDEO_EDITOR_PLAN.md)(이하 기획안) §4~§7의 초안을 필드·명령·실패 조건·상한·저장·출력 규칙으로 확정한 문서다. V1 작성 때는 코드·측정 없이 썼고, 2026-11-09에 V2 측정(개발 PC 1대, 합성 영상)으로 "V2에서 결정" 8개를 채웠다. 그중 작품 길이 상한과 공식 지원 형식은 **잠정**이다. 같은 날 RAM 8GB 가상 PC(그래픽 가속 없음)에서 출력 시간은 목표 안이었지만 메모리가 목표를 넘었고 원인을 아직 찾지 않았다. 기획안 §4~§7과 이 문서가 다르면 이 문서가 우선하며, 달라진 점은 §10에 모았다.
 
@@ -28,7 +28,9 @@
 | 자막 | CaptionOverlay | addCaption, updateCaption, setOverlayTime, moveOverlay, resizeOverlay, reorderOverlay, duplicateOverlay, deleteOverlay | 글씨 입력, 끌기, 보이는 시간 −/+, 지금부터, 타임라인 막대 끌기 | §8 layoutText 1.5배 그리기, 반투명 띠 |
 | 움직이는 스티커 | MemeOverlay(memeKind='sticker') | addMeme, setOverlayTime, moveOverlay, resizeOverlay, reorderOverlay, duplicateOverlay, deleteOverlay | 밈 카드 끌어놓기, 크기, 보이는 시간 | §3 반복 프레임 식, §8 프레임 합성 |
 | 밈 영상 | MemeOverlay(memeKind='clip'), soundOn | 위와 같음 + setMemeSound | 소리 켜기/끄기 | §8 둘째 해독기, 소리 섞기 |
-| 효과음 | Meme.soundId(내장 목록), MemeOverlay.soundOn | setMemeSound | 소리 켜기/끄기(밈 영상 소리와 함께) | §8 startMs에 1회 |
+| 밈에 붙은 효과음 | Meme.soundId(내장 목록), MemeOverlay.soundOn | setMemeSound | 소리 켜기/끄기(밈 영상 소리와 함께) | §8 startMs에 1회 |
+| 소리 파일 가져오기·내 효과음(2026-12-04 2단계) | VideoProject.soundManifest(UserSound), SoundOverlay.soundId(64자리 hex) | addSound(userSound) | 소리 도구 `파일에서 가져오기`, 끌어놓기, 내 효과음 카드(넣기·들어 보기·지우기) | §6 소리 가져오기, §8 startMs에 1회 × volume |
+| 효과음 따로 넣기(2026-12-04 추가) | SoundOverlay(soundId, volume) | addSound, setSoundVolume, setOverlayTime(시작만), deleteOverlay | 소리 도구 효과음 칸 카드(재생 막대 위치에 넣기), 들어 보기, 타임라인 막대 끌기, 크기 2단계, 지금부터 | §3 효과음 시간 규칙, §8 startMs에 1회 × volume |
 | 조각 빠르기(2026-11-10 추가) | Clip.speed | setClipSpeed | 조각 설정 줄의 빠르기 고르기(0.5·1·1.5·2·4배) | §3 작품 시각, §8 미리보기 재생 속도·출력 소리 다시 표본화 |
 | 원본 소리·배경음악 | Clip.muted, AudioSettings | setClipMuted, setAudio | 조각 소리 켜기/끄기, 원본 크기 3단계, 음악 카드·크기 | §8 소리 섞기 |
 | 미리보기 | (문서 아님) | — | 재생·일시정지·재생 막대 끌기 | §8 미리보기 허용 오차 |
@@ -48,11 +50,13 @@
 | orientation | 'landscape'(논리 1280×720, 출력 1920×1080) 또는 'portrait'(논리 720×1280, 출력 1080×1920). 새 작품을 만들 때 고른다(`새 작품` → 가로 영상 = 'landscape', 쇼츠 = 'portrait', `src/video/NewVideoDialog.tsx`). 그 뒤로 어떤 명령도 바꾸지 않는다. 방향이 다른 영상은 contain으로 맞추고 여백은 검은색이다(§3). 2026-11-22 사용자 요청(아이가 쇼츠로 편집하는 곳을 찾지 못함)으로 바꿨다. 그 전에는 새 작품이 'landscape'이고 clips가 비어 있을 때 addClip이 첫 영상의 표시 크기로 정했다. 필드와 값은 그대로라 schemaVersion 1을 유지하고 v0.0.5와 서로 열린다. 다만 v0.0.5는 이 판에서 만든 빈 작품에 첫 영상을 넣으면 옛 규칙대로 방향을 다시 정한다(v0.0.5 코드 기준, 실행해 보지 않음) |
 | fps | 24·25·30 중 하나. 새 작품은 30. clips가 비어 있을 때 addClip이 첫 영상에서 정한다. 영상 프레임률 f가 40보다 크면 40 이하가 될 때까지 절반으로 줄이고(60→30, 50→25, 120→30), 24·25·30 중 가장 가까운 값으로 반올림한다(23.976→24, 29.97→30). 그 뒤 추가하는 조각은 바꾸지 않는다 |
 | Clip | id, mediaId, inMs, outMs, muted, speed(선택). speed는 0.5·1.5·2·4 중 하나이고 **1배는 저장하지 않는다**(필드가 없으면 1배, `speed: 1`은 검사에서 거부). 2026-11-10 사용자 요청으로 추가했으며 schemaVersion은 1을 유지한다: speed가 없는 문서는 이전과 같고, speed를 쓴 문서는 v0.0.3 이하가 알 수 없는 값으로 거부한다. inMs·outMs는 원본 영상 안의 구간(정수 ms, 0 ≤ inMs < outMs ≤ Media.durationMs). muted 기본 false. clips 배열 순서가 재생 순서다. 조각의 작품 안 시작 시각은 앞 조각 길이의 합으로 계산하고 저장하지 않는다 |
-| Overlay 공통 | id, type('caption' 또는 'meme'), startMs, durationMs, x, y, width. startMs·durationMs는 작품 시각의 정수 ms. overlays 배열 순서가 뒤→앞 그리기 순서다(자막과 밈을 한 배열에 둔다) |
+| Overlay 공통 | id, type('caption'·'meme'·'sound'), startMs, durationMs. 자막·밈은 x, y, width를 더 갖는다. startMs·durationMs는 작품 시각의 정수 ms. overlays 배열 순서가 뒤→앞 그리기 순서다(자막·밈·효과음을 한 배열에 두고, 효과음은 그리지 않는다) |
 | CaptionOverlay | 공통 + text, fontId, fontSize, bold, color, align, lineHeight, backdrop('none' 또는 'band'). 높이는 저장하지 않고 layoutText로 계산한다(슬라이드 TextElement와 같다) |
 | MemeOverlay | 공통 + height, memeId, memeKind('sticker' 또는 'clip'), soundOn(기본 true). memeKind는 내장 목록의 kind를 복사한 값이며 검사에서 일치해야 한다. 반복 여부는 저장하지 않는다(항상 반복, §3) |
+| SoundOverlay(2026-12-04) | id, type='sound', startMs, durationMs, soundId(내장 효과음 ID 또는 사용자 소리 ID. 64자리 hex면 soundManifest에서, 아니면 내장 목록에서 찾는다), volume(0.5 또는 1). **좌표가 없다**(x·y·width 필드가 있으면 거부). durationMs는 그 소리의 길이와 같아야 한다. 화면에 그리지 않고 화면에서 고르지 않으며 타임라인 막대로만 고른다. 효과음 요소를 쓰지 않은 작품은 문서 모양이 전과 같다. 쓴 작품은 v0.0.8 이하에서 "알 수 없는 자막·밈 종류예요"로 열리지 않는다(schemaVersion 1 유지, RELEASE.md 되돌리기 절) |
 | AudioSettings | originalVolume(0, 0.5, 1 중 하나. 기본 1), musicId(내장 음악 ID 또는 null. 기본 null), musicVolume(0, 0.5, 1 중 하나. 기본 0.5) |
 | Media | id(원본 파일 바이트의 **조각 해시**, 64자리 hex. 8MiB 조각마다 SHA-256을 구해 순서대로 이어 붙인 바이트의 SHA-256. 마지막 조각은 남은 길이. `crypto.subtle.digest`가 입력 전체를 메모리에 받아 2GiB 파일을 한 번에 해시할 수 없기 때문이다. 슬라이드 사진 id(전체 SHA-256)와 계산법이 다르며 두 저장소는 id를 섞지 않는다), mime('video/mp4', 'video/quicktime', 'video/webm' 중 하나), byteLength, durationMs, width, height(회전을 적용한 표시 크기), rotation(0·90·180·270. 컨테이너가 알려 준 값), fps(원본 값, 소수 허용), hasAudio, videoCodec(예: 'avc1.64001f', 'hvc1.1.6.L93.B0', 'vp09.00.10.08'), audioCodec('mp4a.40.2', 'opus' 등, 없으면 null) |
+| soundManifest(2026-12-04, 효과음 2단계) | 선택 필드. UserSound 배열: id(저장한 WAV 바이트의 SHA-256, 64자리 hex), byteLength(= 44 + 표본 수 × channels × 2), durationMs(100~15,000), channels(1·2). **효과음 요소가 쓰는 사용자 소리만** 둔다: 명령이 끝날 때 쓰지 않는 항목을 빼고, 다 빠지면 값이 undefined가 되어 저장·원본 파일에서 필드가 빠진다(앞 버전이 연다). 메모리의 작품에는 `soundManifest: undefined` 자리가 남을 수 있다(기록이 내용을 펼쳐 합치므로 자리를 둬야 지운 목록이 남지 않는다, `videoStore.ts videoContentOf`). 원본 파일명은 저장하지 않는다. 이 필드를 쓴 작품은 v0.0.8 이하에서 "알 수 없는 값"으로 열리지 않는다 |
 | mediaManifest | Media 배열. 조각에서 지운 영상도 작품을 지울 때까지 남겨 다시 넣을 수 있게 한다(슬라이드의 assetManifest와 같은 규칙) |
 | VideoProjectSummary | projectId, kind='video', title, updatedAt, revision, durationMs, thumbnailRevision, thumbnail(첫 조각 첫 프레임의 320×180 또는 180×320 JPEG). 미리보기는 삭제·재생성 가능한 파생 저장물이다 |
 
@@ -61,7 +65,7 @@
 | 내장 목록 | 위치와 필드 |
 |---|---|
 | 밈 | `public/memes/manifest.json`: schemaVersion, packId, version, assets[]. 각 항목은 id(`^[a-z0-9-]{1,64}$`), kind('sticker'·'clip'), label, category('cat'·'dog'·'reaction'·'effect'), tags[], file, durationMs, width, height, fps(스티커의 프레임률), hasSound, soundId(효과음 ID 또는 null), sha256, license, hidden(선택). `src/assets/library.ts`처럼 파일을 받은 뒤 형식·크기·해시를 확인하고 틀리면 그 밈을 쓸 수 없는 것으로 처리한다 |
-| 효과음·음악 | `public/sounds/manifest.json`: sfx[]와 music[]. 항목은 id, label, file, durationMs, sha256, license. 모두 48kHz로 미리 변환한 파일만 넣는다 |
+| 효과음·음악 | `public/sounds/manifest.json`: sfx[]와 music[]. 항목은 id, label, file, durationMs, sha256, license. 모두 48kHz로 미리 변환한 파일만 넣는다. 효과음은 밈의 soundId와 효과음 요소(SoundOverlay.soundId)가 함께 쓴다. 문서 검사는 `BuiltinCatalog.sfx(id)`로 길이를 찾는다. 내장 ID는 64자리 hex를 쓰지 않는다(나중에 넣을 사용자 소리 ID와 겹치지 않게, `tests/contracts/videoBuiltins.spec.ts`) |
 | 삭제 금지 | 한 번 배포한 밈·소리 ID는 목록에서 지우지 않는다. 패널에서 빼려면 hidden=true로 숨긴다. 저장된 작품이 ID로 참조하기 때문이다. 음악 목록은 애니메이션 편집기도 함께 쓰며([animation-contracts.md](animation-contracts.md) §2) 이 규칙이 애니메이션 작품에도 적용된다 |
 
 되돌리기가 복원하는 내용(VideoProjectContent)은 title, orientation, fps, clips, overlays, audio, mediaManifest다. revision·updatedAt은 내용과 분리한다(슬라이드 계약 §4).
@@ -76,6 +80,13 @@
 - 겹침 요소는 startMs ≤ t < startMs + durationMs인 프레임에 보인다(끝은 포함하지 않는다). §9의 "±1프레임"은 이 식으로 계산한 프레임과 실제 출력 파일의 프레임 차이를 뜻한다.
 - 밈 프레임: 보이는 동안 밈 길이 L(ms)로 반복한다. 프레임 시각 t에서의 밈 안 시각은 m = (t − startMs) mod L이고, 밈 영상은 타임스탬프가 m + 1ms 이하인 가장 늦은 프레임을, 스티커는 타임스탬프가 m 이하인 가장 늦은 프레임을 쓴다. 스티커(애니메이션 WebP)의 프레임 시각은 `ImageDecoder`가 주는 정수 ms 값(지속 시간의 누적, 24fps면 0·42·84ms…)이라 반올림 오차가 없으므로 1ms 허용을 두지 않는다. 밈fps로 계산하지 않는다(V2 측정). 반복 경계에서 프레임을 건너뛰지 않는다는 뜻은 m이 L 직전 값에서 0으로 돌아갈 때 마지막 프레임 다음에 첫 프레임이 온다는 것이다.
 - 겹침 요소의 startMs는 작품 시각으로 저장하지만, 조각을 바꾸는 명령은 그 시각이 가리키던 **원본 프레임**을 따라가도록 startMs를 다시 계산한다(§4 "겹침 요소 따라가기"). 아이가 앞부분을 잘라 내면 뒤의 자막이 같은 장면 위에 남아 있어야 하기 때문이다.
+
+### 효과음 시간 규칙 (2026-12-04)
+
+- durationMs는 소리 길이와 같다(`addSound`가 내장 목록에서 채운다). 아이가 길이를 바꾸는 조작은 없다. 1,000~60,000ms 규칙을 받지 않는다(내장 효과음 23개 중 다수가 1초보다 짧다).
+- 시작은 0 ≤ startMs < total이면 된다. **startMs + durationMs가 total을 넘어도 된다.** 소리는 작품 끝에서 잘려 난다(미리보기는 `source.stop(작품 끝)`, 출력은 totalFrames까지만 섞는다).
+- 효과음은 동시 밈 수 상한에 들지 않는다. 같은 시각에 여러 개를 겹칠 수 있다(해독기를 열지 않고 버퍼를 더하기만 한다).
+- 타임라인 막대는 시작만 옮긴다(끈 거리를 10ms 단위로, 0 ~ total − 1). 손잡이가 없고, 작품 끝을 넘는 부분은 그릴 때만 자른다.
 
 ### 좌표
 
@@ -129,6 +140,10 @@ dispatch(projectId, expectedRevision, command)의 성공·실패 형태, revisio
 | deleteOverlay | overlayId | 대상 없음 | 삭제 1회 |
 | setMemeSound | overlayId, soundOn | 밈 아님 | 켜기/끄기 1회 |
 | setAudio | originalVolume / musicId / musicVolume 중 바꿀 것 | 허용값 아님, 내장 목록에 없는 음악 ID | 설정 1회 |
+| addSound(2026-12-04) | soundId, startMs, volume(0.5·1), userSound(사용자 소리일 때, 선택) | total=0, 내장 목록·soundManifest에 없는 ID(ASSET_MISSING), userSound의 id가 soundId와 다름·필드 위반, 사용자 소리 종류 30 초과(LIMIT_EXCEEDED), startMs가 0 ≤ startMs < total 밖, volume 허용값 아님, 겹침 요소 수 상한 | 효과음 1개 추가(배열 끝). durationMs는 그 소리의 길이. userSound가 목록에 없으면 같은 명령에서 soundManifest에 등록한다(되돌리면 등록도 돌아간다). 바이트는 이미 저장소에 있어야 한다 |
+| setSoundVolume(2026-12-04) | overlayId, volume | 효과음 아님, 허용값 아님 | 크기 바꾸기 1회 |
+
+효과음 요소에 `moveOverlay`·`resizeOverlay`·`duplicateOverlay`·`setMemeSound`·`updateCaption`을 보내면 INVALID_VALUE다(좌표가 없고, 같은 소리를 같은 시각에 겹칠 뿐이라 복제하지 않는다). `setOverlayTime`은 durationMs가 소리 길이와 같을 때만 통과하므로 시작만 바뀐다. `reorderOverlay`·`deleteOverlay`는 다른 겹침 요소와 같다.
 
 새 영상의 등록은 addClip의 media로 같은 명령에서 처리하고, 되돌리면 mediaManifest 등록도 돌아간다. 바이트는 저장소에 남는다(§6). 같은 해시의 영상을 다시 넣으면 Media를 추가하지 않고 조각만 추가한다.
 
@@ -141,7 +156,7 @@ dispatch(projectId, expectedRevision, command)의 성공·실패 형태, revisio
 1. 명령 적용 전에 요소마다 startMs가 가리키는 (조각 id, 조각 안 원본 시각 s)를 구한다.
 2. 명령을 적용한 뒤 그 (조각, s)가 남아 있으면 새 작품 시각을 startMs로 쓴다. splitClip으로 조각이 둘이 된 경우 s가 든 쪽을 따라간다.
 3. 그 원본 구간이 없어졌으면(지운 조각 위, 다듬어 낸 구간 위) 요소를 지운다.
-4. startMs + durationMs가 새 total을 넘으면 durationMs를 total − startMs로 줄이고, 그 결과가 1,000ms 미만이면 요소를 지운다.
+4. startMs + durationMs가 새 total을 넘으면 durationMs를 total − startMs로 줄이고, 그 결과가 1,000ms 미만이면 요소를 지운다. **효과음 요소는 이 단계를 건너뛴다**(길이가 소리 길이로 정해져 있고 끝 넘김을 허용한다). 1~3단계(원본 프레임 따라가기, 구간이 없어지면 지우기)는 같다.
 5. 밈의 동시 개수가 상한을 넘게 되면 **늦게 시작하는 밈부터** 지워 상한에 맞춘다.
 6. 요소가 지워지거나 줄어들었으면 결과에 `adjustedOverlays: number`를 넣어 UI가 "자막(밈) n개가 영상과 함께 없어졌어요"로 안내한다.
 
@@ -171,7 +186,9 @@ undo/redo의 revision 발급, redo 비우기, 기록 상한(500개·추정 32MiB
 | 밈 | memeId가 내장 목록에 있고 memeKind가 일치. 어느 시각에도 밈 영상 2개·스티커 4개 이하(§3의 겹침 정의) |
 | 내장 밈 파일 | 스티커 1,000~5,000ms, 512×512 이하, 투명 채널 있음. 밈 영상 1,000~10,000ms, 1280×720 이하. 효과음 3,000ms 이내, 음악 300,000ms 이내. 목록 검사는 빌드 시험(`tests/contracts`)에서 한다 |
 | 소리 | originalVolume·musicVolume ∈ {0, 0.5, 1}, musicId는 null 또는 내장 목록 ID |
+| 효과음 요소 | 필드 id·type·startMs·durationMs·soundId·volume만. soundId는 내장 효과음 목록이나 soundManifest에 있어야 하고(없으면 ASSET_MISSING) durationMs는 그 길이와 같다. 0 ≤ startMs < total(끝 넘김 허용). volume ∈ {0.5, 1}. 겹침 요소 300개 상한에 든다 |
 | ID | 작품·조각·요소 UUID(슬라이드 validate.ts의 UUID와 같다), Media 64자리 hex, 작품 안 중복 거부 |
+| 사용자 효과음(2026-12-04) | 가져올 파일 20MiB 이하, 원본 길이 100ms~15초(넘으면 풀지 않고 LIMIT_EXCEEDED "효과음은 15초까지 넣을 수 있어요"), 작품당 30종(soundManifest). 저장 형식 48kHz 16비트 PCM WAV, 채널 1·2. 내보내기는 쓰는 소리를 소리 길이만큼 한 번씩 풀어 두므로 최대 30 × 15초 × 48,000 × 2채널 × 4바이트 ≈ 173MB를 더 쓴다(8GB PC 미측정) |
 | 원본 ZIP | §6 |
 
 ### 길이 한도 설정 (2026-11-10 사용자 요청)
@@ -196,7 +213,7 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 ### 가져오기 (importMedia)
 
 1. 파일 크기와 저장소 남은 공간을 비교한다. `navigator.storage.estimate()`의 (quota − usage)가 파일 크기 × 1.1보다 작으면 복사하지 않고 STORAGE_FULL이다.
-2. 파일 앞부분으로 컨테이너 형식을 확인한다(MP4/MOV 'ftyp', WebM EBML). 아니면 ASSET_INVALID("영상 파일이 아니에요").
+2. 파일 앞부분으로 컨테이너 형식을 확인한다(MP4/MOV 'ftyp', WebM EBML). 아니면 ASSET_INVALID("영상 파일이 아니에요"). 편집기 화면은 2026-12-04부터 이 단계 전에 소리 파일도 가려내므로, 영상도 소리도 아닌 파일은 "영상이나 소리 파일이 아니에요"로 안내한다(아래 소리 가져오기).
 3. 컨테이너를 읽어 트랙·길이·크기·회전·코덱 문자열을 얻는다. 영상 트랙이 없거나 읽을 수 없으면 ASSET_INVALID. 길이·크기 상한 초과는 LIMIT_EXCEEDED.
 4. `VideoDecoder.isConfigSupported()`로 이 PC가 해독할 수 있는지 확인한다. 소리 트랙이 있으면 `AudioDecoder.isConfigSupported()`도 확인한다. 하나라도 안 되면 MEDIA_UNSUPPORTED("이 영상은 이 컴퓨터에서 읽을 수 없어요. 아이폰이라면 설정 → 카메라 → 포맷에서 '높은 호환성'을 고른 뒤 다시 찍어 주세요". V8에서 아이폰 설정 이름에 맞춰 고쳤다). HEVC는 지원을 약속하지 않는다.
 5. 바이트를 OPFS에 복사하면서 §2의 조각 해시를 계산한다. Worker에서 한다. V2 측정 690~760MB/s(2GiB 약 3초, 개발 PC 메인 스레드에서 잼. Worker 속도는 V4에서 확인). 복사는 임시 이름으로 쓰고 해시가 정해지면 `media/<id>`로 옮긴다. 같은 id가 이미 있으면 임시 파일을 지운다. 파일을 메모리 Blob으로 읽어 넣지 않는다(V2: 메모리에서 만든 500MB Blob은 Chrome·Edge IndexedDB에서 InvalidBlob으로 실패).
@@ -204,6 +221,21 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 7. 결과 Media를 돌려주고, UI가 addClip을 보낸다. 2~6 어느 단계가 실패해도 작품은 바뀌지 않는다.
 
 원본 파일명·경로·EXIF·위치 정보 같은 메타데이터는 문서에 저장하지 않고 출력 파일에도 넣지 않는다. 화면에는 '영상 1'처럼 순번으로 표시한다. 바이트는 재인코딩하지 않고 그대로 복사한다(해시가 원본 바이트의 것이라 같은 파일을 다시 넣어도 하나로 모인다).
+
+### 소리 가져오기 (importSound, 2026-12-04 효과음 2단계)
+
+끌어놓기와 파일 선택(영상 도구의 `영상 가져오기`, 소리 도구의 `파일에서 가져오기`)은 파일마다 앞부분 바이트로 나눈다. WAV(RIFF…WAVE)·MP3(ID3 또는 MPEG 프레임 동기)·OGG·FLAC은 소리, MP4·MOV·WebM 머리는 영상 가져오기로 보낸다. 영상 가져오기가 영상 트랙 없이 소리 트랙만 찾으면 `audioOnly`로 돌려주고 화면이 소리 가져오기로 다시 보낸다. 그 밖은 "영상이나 소리 파일이 아니에요"다(`src/video/sniff.ts sniffAudio`, `VideoEditor.tsx importFiles`). 확장자는 믿지 않는다.
+
+1. (메인) 파일 크기 20MiB 이하, 남은 자리 3MiB 이상(`importSound.ts`).
+2. (Worker, `soundJob.ts`) 컨테이너를 열어 영상 트랙이 없고 소리 트랙이 있는지 본다. 길이를 **풀기 전에** 읽어 15초를 넘으면 LIMIT_EXCEEDED, 100ms보다 짧으면 ASSET_INVALID. `canDecode()`가 거짓이면 MEDIA_UNSUPPORTED.
+3. `AudioReader`(`audioMix.ts`, 내보내기와 같은 선형 보간 다시 표본화)로 48kHz로 푼다.
+4. 앞뒤 무음(−50dBFS 이하)을 자르고 앞뒤 5ms를 남긴다. 100ms보다 짧아지면 100ms를 남긴다. 소리가 없으면 ASSET_INVALID.
+5. 봉우리를 0.9로 맞춘다(작은 소리는 키우고 찌그러질 만큼 큰 소리는 줄인다).
+6. 48kHz 16비트 PCM WAV로 다시 만든다(원본이 모노면 모노). 원본의 태그·제목·그림·파일명은 남지 않는다.
+7. WAV 바이트의 SHA-256이 id다. 임시 이름으로 쓴 뒤 OPFS `canvacraft-video/sounds/<id>`로 옮긴다. 같은 바이트가 있으면 그대로 둔다.
+8. (메인) 보관함에 넣고(`soundLibrary.ts`), 영상이 있으면 재생 막대 위치에 `addSound`(userSound 포함)를 보낸다. 영상이 없으면 보관함에만 넣는다. 읽기 전용(둘째 탭)에서는 가져오지 않는다(단추도 꺼진다).
+
+어느 단계가 실패해도 작품·보관함은 바뀌지 않고 sounds/에 파일을 남기지 않는다.
 
 ### 저장소
 
@@ -215,7 +247,9 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 | 저장 순서 | 바이트는 가져올 때 이미 저장돼 있다. 자동 저장은 projects와 summaries를 한 트랜잭션으로 갱신하며 이 성공이 저장 확정이다. 더 새로운 revision이 저장돼 있으면 REVISION_CONFLICT(슬라이드 계약 §6과 같다) |
 | 자동 저장 시점 | 변경 1초 뒤, 연속 편집 중 최대 5초(슬라이드와 같다. `autosave.ts` 재사용) |
 | 잠금 | Web Locks 이름은 `canvacraft-video-catalog`(공유)와 `canvacraft-video-project-<id>`(배타). 순서는 catalog → project. 슬라이드 잠금과 이름이 달라 같은 id의 작품이 있어도 충돌하지 않는다. 잠금이 없으면 읽기 전용(슬라이드 계약 §6 Phase 8 결정과 같다). 둘째 탭은 읽기 전용 |
-| 고아 정리 | 어느 영상 작품의 mediaManifest에도 없는 바이트를 지운다. 배타 `canvacraft-video-catalog` 잠금을 얻었을 때만, 즉 영상 편집 세션이 없을 때만 한다. 가져오기 뒤 addClip을 되돌린 바이트도 이때 지워진다. 슬라이드 저장소의 `removeOrphanAssets`와 트랜잭션·잠금을 섞지 않는다 |
+| 사용자 소리 바이트(2026-12-04) | OPFS `canvacraft-video/sounds/<id>`. v0.0.8 이하의 정리 코드는 media·tmp만 보므로 이 폴더를 지우지 않는다(`tests/e2e/videoUserSound.spec.ts`에서 앞 버전 정리를 흉내 내 확인) |
+| 내 효과음 보관함(2026-12-04) | 새 IndexedDB `canvacraft-video-library` 버전 1, 저장 칸 `sounds`(id·크기·길이·채널·이름 "내 소리 n"·번호·넣은 시각)와 `memes`(빈 칸, 사용자 밈 넣기가 쓸 자리. 나중에 칸을 더하려고 버전을 올리지 않기 위해 미리 만들었다). `canvacraft-video`의 버전은 올리지 않는다. 번호는 지운 뒤에도 다시 쓰지 않는다(localStorage `canvacraft.video.soundNumber`). 다른 컴퓨터에서 연 원본 파일의 소리는 보관함에 저절로 넣지 않는다 |
+| 고아 정리 | 어느 영상 작품의 mediaManifest에도 없는 바이트를 지운다. 사용자 소리는 모든 작품의 soundManifest와 보관함의 id를 남기고 나머지를 지운다(보관함을 읽지 못하면 소리는 지우지 않는다). 배타 `canvacraft-video-catalog` 잠금을 얻었을 때만, 즉 영상 편집 세션이 없을 때만 한다. 가져오기 뒤 addClip을 되돌린 바이트도 이때 지워진다. 슬라이드 저장소의 `removeOrphanAssets`와 트랜잭션·잠금을 섞지 않는다 |
 | 작품 삭제 | 작품 목록의 '이 컴퓨터에서 지우기'는 문서·요약·미리보기를 지우고 고아 정리를 실행해 그 작품만 쓰던 바이트를 회수한다. 내려받은 파일은 지우지 않는다. undo 대상이 아니다 |
 | 용량 표시 | 영상 패널에 "이 컴퓨터에 영상을 더 넣을 자리: 약 n GB"를 `estimate()`로 표시한다. 추정값이며 보장이 아니다 |
 | 영구 보관 | `navigator.storage.persist()`를 요청하되 보장으로 설명하지 않는다(슬라이드와 같다) |
@@ -230,10 +264,10 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 
 | 항목 | 규칙 |
 |---|---|
-| 구조 | ZIP. manifest.json `{ format: 'canvavideo', schemaVersion: 1 }`, project.json(조각이 쓰는 Media만 든 mediaManifest), media/<sha256>.mp4 / .mov / .webm(STORE, 압축 안 함). 밈·효과음·음악은 ID로만 참조하므로 넣지 않는다 |
+| 구조 | ZIP. manifest.json `{ format: 'canvavideo', schemaVersion: 1 }`, project.json(조각이 쓰는 Media만 든 mediaManifest), media/<sha256>.mp4 / .mov / .webm(STORE, 압축 안 함), sounds/<sha256>.wav(사용자 소리, 2026-12-04). 내장 밈·효과음·음악은 ID로만 참조하므로 넣지 않는다. 열 때 sounds 항목은 문서의 soundManifest와 정확히 같아야 하고, 크기·SHA-256·WAV 머리(PCM 16비트 48kHz, 채널 수, 데이터 길이)를 확인한다 |
 | 형식 구분 | format이 'canvavideo'가 아니면 영상 편집기는 INVALID_VALUE("영상 작품 파일이 아니에요")로 거부한다. 슬라이드 편집기가 format 'canvacraft'가 아닌 파일을 거부하는 것은 코드에서 확인됨(`src/storage/projectFile.ts` 101행, "CanvaCraft 작품 파일이 아니에요"). 그래서 `.canvavideo`를 슬라이드 편집기에서 열어도 깨지지 않는다 |
 | 열기 | 검증 후 새 projectId, revision 0으로 가져온다(슬라이드 계약 §6과 같다). media/ 항목은 해시를 다시 계산해 파일명과 비교하고 저장소에 복사한다 |
-| 검사 | 허용 경로만, 중복·절대·상위 경로·암호화 항목 거부. media 항목은 STORE(압축 없음)만 허용하고, 중앙 디렉터리와 로컬 헤더의 크기·위치가 서로 맞고 파일 범위 안이어야 한다. manifest·project.json은 슬라이드 계약 §5처럼 실제 해제 바이트에 상한을 둔다. 항목 수 ≤ 22(manifest, project, media 20) |
+| 검사 | 허용 경로만, 중복·절대·상위 경로·암호화 항목 거부. media 항목은 STORE(압축 없음)만 허용하고, 중앙 디렉터리와 로컬 헤더의 크기·위치가 서로 맞고 파일 범위 안이어야 한다. manifest·project.json은 슬라이드 계약 §5처럼 실제 해제 바이트에 상한을 둔다. 항목 수 ≤ 52(manifest, project, media 20, 사용자 소리 30. 2026-12-04에 22에서 올렸다. 사용자 밈을 넣을 때 그 수만큼 더 올린다) |
 | 크기 | 저장 전에 예상 크기(media byteLength 합 + 1MiB)를 보여 주고 확인을 받는다 |
 | 대용량 | JSZip을 쓰지 않는다(ZIP 전체를 메모리에 올린다). **자체 STORE ZIP**(V2 결정): 쓰기는 헤더 바이트와 OPFS 파일 Blob을 `new Blob([...])`으로 이어 붙여 흘려 쓰고 CRC-32는 스트림으로 계산한다. 읽기는 끝 레코드와 중앙 디렉터리만 읽고 항목은 `Blob.slice`로 꺼낸다. 4GiB를 넘을 수 있으므로 ZIP64를 지원한다. V2에서 1GB를 쓰기 10초·목록 읽기 3ms·CRC 일치·JS 힙 변화 없이 확인했다(ZIP32 시험 코드). 임시 규칙(V3 구현 후에도 유지, §9): media 합계 1GiB 이하만 원본 저장을 허용하고, 넘으면 "영상이 커서 원본 파일로 저장할 수 없어요. 이 컴퓨터에는 자동 저장돼 있어요"로 안내한다. 구현과 ZIP64 시험이 끝나면 이 상한을 없앤다 |
 
@@ -277,7 +311,7 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 | MP4 배치 | Mediabunny `fastStart: 'reserve'`에 트랙별 최대 패킷 수(영상 = 프레임 수 + 2, AAC = ⌈길이 × 48000 / 1024⌉ + 64)를 준다. moov가 앞에 오고(`ftyp, moov, free, mdat`) 흘려 쓰기가 유지된다. 편집 목록은 쓰지 않는다. YouTube 권장값(moov 앞쪽, 편집 목록 없음)을 따르기 위해서다(V2) |
 | 비트레이트 | 영상 8Mbps VBR(YouTube 1080p 24~30fps SDR 권장값, 2026-11-09 확인), 키 프레임 2초(YouTube 권장 GOP 0.5초와의 화질 비교는 V7). 소리 AAC 192kbps 또는 Opus 128kbps(YouTube 권장 384kbps는 미측정이라 유지). V2에서 10Mbps를 요청했을 때 소프트웨어 H.264는 약 26Mbps, VP9는 약 13Mbps를 냈다(합성 잡음 영상). V7에서 두 경로의 설정을 따로 정한다 |
 | 조각 빠르기 | 프레임은 §3의 s = inMs + (t − start) × speed로 고른다. 원래 소리는 원본을 speed배 빠르기로 선형 보간해 다시 표본화한다(높이도 speed배). 시험: 2배 조각의 출력 프레임 색이 원본 2t 시각 프레임과 맞고, 440Hz 원본 소리가 약 886Hz로 나온다(`tests/e2e/videoSpeed.spec.ts`) |
-| 소리 섞기 | 48kHz 스테레오로 섞는다. **Worker가 `AudioDecoder`의 Float32 출력을 직접 더해 섞는다**(V2 결정). Worker에는 `OfflineAudioContext`·`AudioContext`가 없다(만들면 ReferenceError, Chrome·Edge·Chromium). 영상 프레임보다 0.5초 앞서 조금씩 섞어 인코더에 넣으므로 소리 버퍼 전체를 메모리에 두지 않는다. 10분 작품의 섞기 계산은 2.0초였다. 섞는 규칙은 어느 위치든 같다: 조각 원본 소리(muted가 아닌 조각, × originalVolume) + 밈 영상 소리(soundOn인 밈, §3의 반복 포함, × 1) + 효과음(soundOn인 밈의 startMs에 1회, 반복마다 다시 내지 않음) + 배경음악(musicId가 있으면 0초부터, 음악 길이가 작품보다 짧으면 반복, 작품 끝에서 자름, 페이드 없음, × musicVolume). 합은 −1~1로 자르고 압축기는 쓰지 않는다. 자주 잘리면 V7에서 음량 단계를 조정하고 이 표를 갱신한다. 소리가 전혀 없는 작품도 무음 소리 트랙을 넣는다 |
+| 소리 섞기 | 48kHz 스테레오로 섞는다. **Worker가 `AudioDecoder`의 Float32 출력을 직접 더해 섞는다**(V2 결정). Worker에는 `OfflineAudioContext`·`AudioContext`가 없다(만들면 ReferenceError, Chrome·Edge·Chromium). 영상 프레임보다 0.5초 앞서 조금씩 섞어 인코더에 넣으므로 소리 버퍼 전체를 메모리에 두지 않는다. 10분 작품의 섞기 계산은 2.0초였다. 섞는 규칙은 어느 위치든 같다: 조각 원본 소리(muted가 아닌 조각, × originalVolume) + 밈 영상 소리(soundOn인 밈, §3의 반복 포함, × 1) + 효과음(효과음 요소의 startMs에 1회 × volume, soundOn인 밈의 startMs에 1회 × 1. 반복마다 다시 내지 않음. 작품 끝에서 자름. 2026-12-04부터 소리 ID마다 그 소리 길이만큼 한 번 풀어 둔다. 전에는 3초 고정이었다) + 배경음악(musicId가 있으면 0초부터, 음악 길이가 작품보다 짧으면 반복, 작품 끝에서 자름, 페이드 없음, × musicVolume). 합은 −1~1로 자르고 압축기는 쓰지 않는다. 자주 잘리면 V7에서 음량 단계를 조정하고 이 표를 갱신한다. 소리가 전혀 없는 작품도 무음 소리 트랙을 넣는다 |
 | 메모리 | 한 번에 쥐는 해독 프레임은 조각 1개분 + 밈 영상 2개분이며 그린 직후 close. 인코딩 결과는 OPFS 임시 파일(§6)로 흘려 쓰고 끝나면 File로 내려준다. 실패·취소 시 임시 파일을 지운다 |
 | 진행·취소 | 진행률 = 인코딩한 프레임 / 전체 프레임. 취소는 CANCELLED이며 부분 파일을 내려주지 않는다. 취소 뒤 다시 내보낼 수 있다 |
 | 결과 창 | 파일 형식(MP4 / WebM), 길이, 크기. WebM이면 "YouTube에 올릴 수 있어요"를 함께 쓴다. YouTube 안내는 "보호자 계정으로 올리기" 한 문단, 외부 링크 없음 |
@@ -286,7 +320,7 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 
 ### 네트워크·CSP·실행 파일
 
-영상·소리·밈·음악은 모두 같은 origin 파일 또는 저장소 Blob이다. 외부 요청은 0건이다(슬라이드 계약 §8과 같다). 바뀌어야 하는 곳:
+영상·소리·밈·음악은 모두 같은 origin 파일 또는 저장소 Blob이다. **앱 페이지가 보내는 외부 요청은 0건이다**(슬라이드 계약 §8과 같다). 소리 도구의 `인터넷에서 찾기`(2026-12-04 효과음 3단계)는 코드에 고정한 주소 `https://pixabay.com/ko/sound-effects/search/<검색어>/`(검색어 없으면 `…/ko/sound-effects/`)를 누른 그 순간 `window.open(…, '_blank', 'noopener,noreferrer')`로 새 탭에 열 뿐이고, 검색어는 그 탭이 사이트로 보낸다(`src/video/soundSearch.ts`). 검색어는 빈칸을 정리하고 50자(code point)까지 `encodeURIComponent`로 경로 한 조각에만 붙는다. 양식은 쓰지 않는다(CSP `form-action 'none'`). 사이트 주소는 설정으로 바꿀 수 없다. 처음 누를 때 이 브라우저에서 한 번 안내 창(어른과 함께, 내려받아 끌어다 놓기, 소리 저작권)을 보이고 그 창의 `열기`가 새 탭을 연다(localStorage `canvacraft.video.soundSearchNotice`). `navigator.onLine`이 거짓이면 열지 않고 "인터넷이 연결되어 있어야 찾을 수 있어요"로 안내한다. 앱은 열린 사이트의 내용을 읽지 않는다. 내려받은 소리는 §6 소리 가져오기로 넣는다. 배포본 시험이 단추를 누른 뒤에도 앱 페이지의 외부 요청·CSP 위반 0건을 확인한다(`tests/release/release.spec.ts`). Pixabay 안전 검색 매개변수는 붙이지 않았다(효과음 검색에 쓰는 매개변수를 찾지 못했다). 사진과 작품이 밖으로 나가지 않는다는 문장은 그대로 참이다. 바뀌어야 하는 곳:
 
 | 파일 | 변경 | 시점 |
 |---|---|---|
@@ -309,6 +343,9 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 | V6 밈·소리 | §2 내장 목록, §3 밈, §8 미리보기 소리 | 밈 프레임·효과음 시각 ±1프레임, 반복 경계, 소리 끄기, 자산 라이선스 기록. **2026-11-09 구현**: 내장 목록 로더(`src/video/builtins.ts`)는 manifest 항목을 §5 상한으로 검사하고 파일은 통째로 받아 SHA-256을 확인한다. 숨긴 항목도 문서 검사에는 쓴다. 영상 편집기는 목록을 먼저 읽고 그 목록으로 문서를 검사한다(읽지 못하면 빈 목록, 영상·자막은 쓸 수 있음). 스티커 프레임 선택(`timeline.ts frameAtOrBefore`, 스티커는 m, 밈 영상은 m + 1ms)과 반복(`memeTime`)을 미리보기·출력이 함께 쓴다. ImageDecoder의 프레임 시각은 마이크로초라 ms로 바꿔 쓴다. 미리보기 밈 영상 소리는 `<video>`가 직접 내고(soundOn), 효과음(soundOn인 밈의 startMs에 1회)·배경음악(0초부터 반복, 작품 끝에서 자름)은 Web Audio로 재생 시계에 맞춘다. 자산은 자리 표시용(스티커 4·밈 영상 2·효과음 3·음악 2, `docs/asset-licenses.md`)이며 **실제 자산 출처는 사용자 결정 대기**. 시험: `tests/contracts/videoBuiltins.spec.ts` 4개, `tests/e2e/videoMeme.spec.ts` 4개(넣기 기본값·움직임·비율 크기·동시 상한 안내·밈 소리·끌어놓기·소리 패널·재생 때 음악+효과음 예약 수). **미확인**: 반복 경계·효과음 시각의 ±1프레임은 출력(V7)에서 해독해 확인한다. 최근 사용 목록은 넣지 않았다 |
 | V7 내보내기 | §8 출력 | 출력 파일을 다시 해독해 §3의 식으로 계산한 프레임과 비교하는 자동 시험, 두 PC 측정, 플레이어 재생·YouTube 업로드(사람 확인). **2026-11-09 구현**: 가져오기 Worker를 `mediaWorker.ts`로 합쳐 내보내기도 한다(Mediabunny 청크 하나). 메인 쪽(`exportVideo.ts`)이 글꼴을 받고 자막을 1.5배 그림(ImageBitmap)으로 만들어 넘기고, 내장 밈·소리는 해시 확인한 Blob을 넘긴다. Worker 쪽(`exportJob.ts`)은 프레임 k마다 §3 식으로 조각 프레임(s + 1ms 이하)을 해독해 contain으로 그리고 `compose.ts drawOverlays`(미리보기와 같은 함수, scale 1.5)로 자막·밈을 겹친다. 스티커는 ImageDecoder 프레임 시각 ≤ m, 밈 영상은 m + 1ms 이하. 소리(`audioMix.ts`)는 판독기마다 48kHz 스테레오로 다시 표본화해 0.1초씩 더하고 −1~1로 자른다(원래 소리 × originalVolume·끈 조각 제외, 밈 영상 소리 반복, 효과음 startMs 1회, 음악 반복·작품 끝에서 자름 × musicVolume, 항상 소리 트랙). 형식은 H.264+AAC 둘 다 되면 MP4(`fastStart: 'reserve'`, moov 앞), 아니면 VP9+Opus WebM, 둘 다 안 되면 ENCODER_UNAVAILABLE. 8Mbps, 키 프레임 2초. OPFS 임시 파일로 흘려 쓰고 실패·취소 때 지운다. 시험 `tests/e2e/videoExport.spec.ts`(번들 Chromium, 소프트웨어 H.264): 3.5초 작품 → 105패킷(⌈3.5×30⌉)·3.52초·1920×1080·AAC·소리 RMS 0.26·moov가 mdat 앞, 자막 띠가 1000ms 프레임부터 2000ms 프레임 전까지·밈 영상이 2000~3000ms에만 보임(앞뒤 프레임 밝기 비교), 출력 중 이름 변경이 파일 이름에 섞이지 않음, 취소 뒤 임시 파일 없음·다시 내보내기. 1.5초·2.5초 프레임을 눈으로 확인(원본 프레임 번호 45·12, 자막 띠·하트·WOW 밈). 배포본 시험에서 자막·밈·음악 작품을 MP4로 만들 때 CSP 위반 0건. 묶음 크기: 첫 화면 761KB(변화 없음), 영상 편집기 84KB, 영상 작업 Worker 587KB. **미확인(사람·기기)**: Windows 미디어 플레이어 재생, YouTube 업로드 처리, 실제 휴대폰 영상, 10분 작품 출력 시간·메모리(V8 측정), 소리 시각 ±1프레임(효과음 위치를 표본 단위로 재지는 않았다), 하드웨어 H.264 경로(Chrome·Edge) |
 | V8 통합 | §8 네트워크·CSP·실행 파일 | test:release·test:exe 통과, 기획안 §9 시나리오 7개. **2026-11-10 진행(완료 아님)**: ① `npm run test:exe` 통과(실행 파일 47831에서 배포본 시험 15개, 그중 영상 3개: 편집기 열기·저장·새로고침, 영상 2개 가져오기·끝까지 재생, 자막·밈·음악 작품 MP4 내보내기 CSP 위반 0건)와 서버 점검 15개. 이 실행 파일을 프리릴리스 `v0.0.3`으로 올렸다(RELEASE.md). ② 10분 작품 제품 화면 측정(`tests/video-v8`, `playwright.video-v8.config.ts`, 개발 PC Chrome, 배포본이 아닌 개발 서버(vite)에서): 합성 1080p30 H.264+AAC 599초 원본(603MB) 1개에 자막 10개·움직이는 스티커 10개·밈 영상 20개(60초씩, 같은 시각 밈 영상 2개+스티커 1개+자막 1개가 전 구간)와 배경음악을 넣은 작품을 상단 `내보내기`로 만들었다. 가져오기 1.9초, **내보내기 85.7초(영상 길이의 0.14배)**, 브라우저 전체 메모리 최대 **1,238MB**(렌더러 495MB·GPU 437MB, 2초 표본 38개), MP4 611MB(`avc1.640032`+AAC, 599.02초, 패킷 17,970 = 599×30). 9분 35.5초 프레임을 눈으로 확인했다(10번째 자막·하트·WOW·띠용 밈, 원본 프레임 번호 17,265 = 575.5×30). V2 같은 조건 측정(101초·1.05GB)과 비슷하다. RTX 3060 개발 PC 하드웨어 H.264 수치이며 8GB PC 기준 통과로 보지 않는다. ③ 슬라이드 계약 §8에 영상 모드 예외 한 문장을 넣었다. ④ 안내 문구: 읽을 수 없는 영상 안내를 아이폰 설정 이름('높은 호환성')에 맞추고, 내보내기 중 창에 "긴 영상은 몇 분 걸릴 수 있어요… 이 탭은 닫지 마세요"를 넣었다. USER_GUIDE에 영상 만들기 절과 영상 오류 안내 5개를 넣었다. v0.0.3 실행 파일에는 ③④가 들어 있지 않다(릴리스 뒤에 고쳤다). ⑤ Mediabunny MPL-2.0 고지는 릴리스 안내와 RELEASE.md에 적었고 앱 화면 안 고지는 없다. ⑥ 기획안 §9 시나리오 대응: 1(가져오기·자르기)·2(자막)·3(밈·소리 끄기·반복)·4(음악·원본 50%)·7(손상·용량 부족·취소·상한·둘째 탭)은 `tests/e2e/video*.spec.ts`에서 합성 WebM으로, 5(복원·`.canvavideo` 다른 프로필)는 `video.spec.ts`, 6(내보내기)은 `videoExport.spec.ts`와 배포본·실행 파일 시험에서 자동으로 확인한다. 휴대폰 MP4·MOV, 파일 재생(Windows 미디어 플레이어), YouTube 비공개 업로드는 사람 확인으로 남는다. ⑦ 사람 확인(2026-11-10): 사용자가 실제 PC에서 영상을 넣어 작품을 만들고 내보내기까지 되는 것을 봤다. **남은 것**: 8GB PC 측정(가상 PC 메모리 초과 원인 조사 보류), 사람 확인 3건(아이폰 MOV·HEVC는 영상이 없어 못 함, Windows 미디어 플레이어 재생, YouTube 비공개 업로드는 맨 마지막에), 어린이 관찰(미실시), 실제 밈 그림 |
+| 효과음 1단계(2026-12-04) | §2 SoundOverlay, §3 효과음 시간 규칙, §4 addSound·setSoundVolume·따라가기 4단계, §5 효과음 요소, §8 소리 섞기 | **구현**: 검토서 [VIDEO_SOUND_EFFECTS_REVIEW.md](VIDEO_SOUND_EFFECTS_REVIEW.md) 조건 01~05·12·13. 효과음을 겹침 요소의 셋째 종류 `sound`로 두어(좌표 없음) 조각을 자르고 옮겨도 자막처럼 같은 장면을 따라간다. 소리 도구 맨 위 효과음 칸에서 카드를 누르면 재생 막대 위치에 소리 길이로 들어간다. 그리기(`compose.ts`)·화면 선택(`OverlayLayer.tsx`)은 효과음을 건너뛰고, 타임라인 막대는 손잡이 없이 시작만 옮긴다. 내보내기의 효과음 버퍼는 3초 고정에서 소리 ID별 소리 길이로 바꿨다(`exportJob.ts`). 내장 효과음을 게임 장면용 11개 더해 23개다(기존 12개·음악 파일 바이트 무변경). **시험**: 계약 `tests/contracts/videoSound.spec.ts` 14개(구현 전 실행에서 실패 확인, 1초보다 짧은 소리·끝 넘김·작품이 짧아져도 남음·좌표 명령 거부 포함), `videoCommands.spec.ts` 명령 21개 왕복, 내장 ID가 64자리 hex가 아님. e2e `tests/e2e/videoSound.spec.ts` 4개: 넣기·설정 줄·그리지 않음·화면 누름으로 안 골라짐, 250ms 소리 막대 끌기, 재생 예약(효과음 1 → 밈 효과음·음악 더해 3), 조각 소리를 끈 작품의 MP4를 다시 풀어 짝짝 구간 RMS 0.119·딩동 0.261·나머지 구간 0, 작게는 0.4~0.6배. 밈 효과음 예약 시험(`videoMeme.spec.ts`)은 고치지 않고 통과. 전체 npm test 747개 통과(이 폴더 서버를 5174에 띄워 돌렸더니 주소를 5173으로 고정한 시험 3개가 5174 요청을 외부로 세어 실패했고, 5173에서 그 셋만 다시 돌려 통과), 배포본 시험 17개, 실행 파일 시험 통과. 화면: 쇼츠 작품에 효과음 3개를 넣고 새로고침해도 다시 열렸다. **검토서와 다른 점**: 막대 끌기는 100ms가 아니라 끈 거리를 10ms 단위로 더한다(게임 순간에 맞추기 쉽게). 내보낼 때 소리 켠 밈의 효과음 파일을 받지 못하면 전에는 그 소리 없이 내보냈고, 지금은 효과음 요소와 같이 ASSET_MISSING("효과음을 불러오지 못했어요")으로 멈춘다(배경음악과 같은 규칙). 효과음 파일은 소리 켠 밈과 효과음 요소가 쓰는 것만 받는다. **미확인**: 새 효과음 11개의 음색(사람이 들어 보지 않음), 3초보다 긴 소리의 출력(내장 효과음은 모두 3초 이하라 2단계에서 시험), 효과음을 쓴 작품을 v0.0.8 이하로 열었을 때의 실제 화면 |
+| 효과음 2단계(2026-12-04) | §2 soundManifest, §4 addSound userSound, §5 사용자 효과음, §6 소리 가져오기·저장소·원본 파일 | **구현**: 검토서 조건 05~10·15. 소리 파일(WAV·MP3·OGG·FLAC, 소리만 든 MP4·WebM)을 끌어놓기·파일 선택으로 가져와 Worker(`soundJob.ts`)에서 길이를 먼저 보고(15초) 48kHz WAV로 다시 만들고 앞뒤 무음을 자르고 봉우리를 0.9로 맞춰 OPFS `sounds/<sha256>`에 둔다. 작품 문서에 선택 필드 `soundManifest`, 기기에 "내 효과음" 보관함(`canvacraft-video-library` v1, `memes` 칸을 미리 둠)을 두고 `canvacraft-video` 버전은 올리지 않았다. 정리는 작품의 soundManifest와 보관함 id를 남긴다. `.canvavideo`에 `sounds/` 항목을 넣고 항목 상한을 22에서 52로 올렸다. **고친 기존 결함**: `AudioReader.addTo`가 첫 묶음을 읽기 전에 표본률 비율을 정해, 첫 호출을 48kHz로 읽었다. 44.1kHz 영상 소리는 내보낼 때 첫 0.1초가 빨리 읽혀 그 뒤가 약 8ms 어긋났고(계산값, 실제 44.1kHz 파일로 재지는 않음), 소리를 통째로 푸는 가져오기에서는 22,050Hz 소리의 0.3초 지점이 0.138초에 나왔다. 첫 묶음을 읽은 뒤 비율을 정하게 고쳤다(48kHz 소리의 출력은 고치기 전과 같은 값). **시험**: 계약 `tests/contracts/videoUserSound.spec.ts` 11개(등록·되돌리기, 다 지우면 필드가 빠짐, 64자리 ID 검사, 15초·바이트 수·중복·30종 상한, sniffAudio, 원본 파일 왕복·항목 누락·한 바이트 변경·44.1kHz 머리 거부, 영상 20개 + 소리 3개). e2e `tests/e2e/videoUserSound.spec.ts` 6개(가져오기·보관함·저장소·새로고침, 22,050Hz 모노 무음 자르기와 봉우리, 16초·소리 아닌 파일 거부, 끌어놓기에서 WAV·소리만 든 WebM·영상 구분, 정리와 앞 버전 정리, 3.4초 소리의 3.1~3.3초 구간 RMS 0.636과 원본 파일을 다른 브라우저에서 열기). 고친 기존 시험: 원본 항목 상한(23 → 53개), 영상이 아닌 파일 안내 문구(영상이나 소리 파일이 아니에요), 1단계 문서 모양 시험(메모리의 빈 자리 대신 저장 JSON으로 비교). 전체 npm test 763개 통과(이 폴더 서버를 5174에 띄워 759개, 주소를 5173으로 고정한 시험 3개는 5173에서, 안내 문구 시험은 고친 뒤 다시), 배포본 시험 17개, 실행 파일 시험 통과. 배포본(CSP 적용)에서 소리 파일을 보관함에 넣고 들어 보기까지 CSP 위반 0건을 화면에서 확인했다. **미확인**: 실제 MP3·FLAC·M4A 파일(시험은 WAV와 페이지에서 만든 Opus WebM만), 탐색기에서 복사한 파일 붙여넣기, 사용자 소리 30종 × 15초 작품의 8GB PC 메모리, 효과음 3단계(새 탭으로 효과음 사이트 열기) |
+| 효과음 3단계(2026-12-04) | §8 네트워크 | **구현**: 검토서 조건 11·14. 소리 도구 `내 효과음` 칸의 검색어 칸과 `인터넷에서 찾기`(Enter도 됨)가 고정 주소 `https://pixabay.com/ko/sound-effects/search/<검색어>/`를 noopener 새 탭으로 연다(`src/video/soundSearch.ts`). 처음 한 번 안내 창, 인터넷이 없으면 안내만, 내보내기 결과 창에 소리 저작권 한 줄. **사이트 확인(같은 날 브라우저로)**: 영어·한국어 검색 주소 형식이 맞고 한국어 검색어 `폭발`에 결과 1,868개가 한국어 화면으로 나왔다. 내려받기 단추는 주소 없이 스크립트로 동작해, 로그인 없이 받을 수 있는지는 단추를 누르지 않고는 알 수 없어 **확인하지 못했다**(파일을 내려받지 않았다). Pixabay 도움말은 사진·영상의 고해상도 내려받기에만 가입이 필요하다고 적고 소리는 언급하지 않는다. **시험**: 계약 `tests/contracts/videoSoundSearch.spec.ts` 3개(한글·`&`·`#`·`/`·`?` 인코딩, 주소가 늘 pixabay.com의 /ko/sound-effects/ 아래이고 질의·조각 없음, 빈 검색어, 50자·이모지), e2e `tests/e2e/videoSoundSearch.spec.ts` 4개(처음 안내 뒤 새 탭 주소·opener 없음·앱 페이지 외부 요청 0건, 둘째부터 바로 열기, 취소·Enter, 오프라인, 내보내기 결과 문구. 실제 사이트 접속은 가로챔), 배포본 시험 1개 추가(CSP·외부 요청 0건). 전체 npm test 770개(5173), 배포본 18개, 실행 파일 시험 통과. **미확인**: 로그인 필요 여부, 어린이에게 맞지 않는 결과가 나오는지(안전 검색 매개변수 없음), 실제 Edge·Chrome에서 팝업 차단 설정과의 관계 |
 
 각 단계는 `npm test` 전체와 `tests/e2e/flow.spec.ts`가 계속 통과하는 것을 전제로 한다(AGENTS.md). 성능 목표(출력 시간 영상 길이의 2배 이내, 탭 메모리 1.5GB 이내, 밈 영상 2개 겹친 구간 20%인 작품의 출력 시간 1.5배 이내 등)는 기획안 §9에 있고 기준 기기는 RAM 8GB PC다. 개발 PC 수치만으로 통과 처리하지 않는다. 이 문서 작성만으로 V1 이후의 어떤 단계도 완료로 선언하지 않는다.
 
@@ -327,6 +364,7 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 | WebM 안내 | 결과 창에 형식과 "YouTube에 올릴 수 있어요" 표시 | §8 결과 창 |
 | 최근 작품 수 | 6개 | §6 시작 화면 |
 | 영상 길이 한도(2026-11-10 추가 요청) | 보호자가 분·시간·무제한으로 정하는 브라우저 설정. 기본 10분. 열기에는 쓰지 않고 늘리는 편집만 막는다 | §5 길이 한도 설정 |
+| 효과음 따로 넣기(2026-12-04 요청, 기본값으로 진행) | 1단계: 내장 효과음을 재생 막대 위치에 넣기, 크기 2단계, 게임 장면용 효과음 추가. 2단계(같은 날 구현): 소리 파일 가져오기와 내 효과음, 길이 상한 15초, 이름 "내 소리 n". 3단계(같은 날 구현): 새 탭으로 Pixabay 한국어 효과음 검색, 처음 한 번 안내 | §2 SoundOverlay·soundManifest, §3, §4, §5, §6 소리 가져오기, §9 |
 | 조각 빠르기(2026-11-10 추가 요청) | 0.5·1·1.5·2·4배, 조각 단위(원하는 구간은 자르기로 떼어 낸다). 원래 소리는 높이도 함께 바뀐다 | §2 Clip.speed, §3, §4 setClipSpeed, §8 |
 
 ### V2 측정 후 결정 (2026-11-09, 근거는 VIDEO_PHASE2_RESULTS.md)

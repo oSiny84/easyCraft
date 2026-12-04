@@ -10,8 +10,9 @@ import { readMedia } from './mediaStore';
 import { DRIFT_MS, newSync, trackSync, type SyncState } from './previewSync';
 
 export type Painter = (ctx: CanvasRenderingContext2D, timeMs: number, playing: boolean) => void;
-// 재생할 때 Web Audio로 같은 시계에 맞춰 낼 소리(계약 §8): 배경음악(0초부터 반복, 작품 끝에서 자름)과 효과음(밈이 보이기 시작할 때 1회).
-export type SoundPlan = { music: { buffer: AudioBuffer; volume: number } | null; effects: { atMs: number; buffer: AudioBuffer }[] };
+// 재생할 때 Web Audio로 같은 시계에 맞춰 낼 소리(계약 §8): 배경음악(0초부터 반복, 작품 끝에서 자름)과
+// 효과음(효과음 요소의 startMs에 1회 × volume, 소리 켠 밈이 보이기 시작할 때 1회 × 1. 작품 끝에서 자름).
+export type SoundPlan = { music: { buffer: AudioBuffer; volume: number } | null; effects: { atMs: number; buffer: AudioBuffer; volume: number }[] };
 
 type Slot = { video: HTMLVideoElement; clipId: string | null; mediaId: string | null; ready: Promise<void> };
 export type FrameEvent = { at: number; clipIndex: number; mediaTime: number };
@@ -206,8 +207,8 @@ export class PreviewPlayer {
     };
     if (plan.music && plan.music.volume > 0) play(plan.music.buffer, now, (t / 1000) % plan.music.buffer.duration, plan.music.volume, true);
     for (const effect of plan.effects) {
-      if (effect.atMs >= t) play(effect.buffer, now + (effect.atMs - t) / 1000, 0, 1, false);
-      else if (t - effect.atMs < effect.buffer.duration * 1000) play(effect.buffer, now, (t - effect.atMs) / 1000, 1, false);
+      if (effect.atMs >= t) play(effect.buffer, now + (effect.atMs - t) / 1000, 0, effect.volume, false);
+      else if (t - effect.atMs < effect.buffer.duration * 1000) play(effect.buffer, now, (t - effect.atMs) / 1000, effect.volume, false);
     }
   }
   private stopSounds() {

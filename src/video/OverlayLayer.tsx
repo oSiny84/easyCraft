@@ -1,11 +1,12 @@
 // 미리보기 위 조작 층(영상 계약 §3 좌표). 지금 보이는 자막·밈만 누를 수 있고, 선택 테두리·손잡이를 그린다.
 // 끄는 동안의 위치는 preview로만 보관하고 손을 떼면 명령 하나를 보낸다(슬라이드 SelectionLayer와 같은 규칙).
 // 자막: 좌우 손잡이는 폭만, 모서리는 폭과 글씨 크기를 같은 비율로. 밈: 모서리만, 목록 비율 유지.
+// 효과음은 좌표가 없어 이 층에서 잡히지 않고 테두리도 그리지 않는다(타임라인 막대로만 고른다).
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { VideoCommand } from '../commands/videoApply';
 import { moveWithin, resizeText, toLogical, type Canvas, type Handle, type Point } from '../editor/geometry';
 import { VIDEO_LIMITS } from '../domain/videoLimits';
-import type { CaptionOverlay, MemeOverlay, Overlay } from '../domain/videoTypes';
+import { isVisual, type CaptionOverlay, type MemeOverlay, type Overlay, type VisualOverlay } from '../domain/videoTypes';
 import { layoutText } from '../rendering/text/layoutText';
 import { isVisible } from './compose';
 
@@ -13,7 +14,7 @@ const DRAG_START_PX = 4;
 const round = (value: number) => Math.round(value * 100) / 100;
 const captionHeight = (caption: CaptionOverlay) => layoutText(caption).height;
 
-export function overlayBox(overlay: Overlay) {
+export function overlayBox(overlay: VisualOverlay) {
   const height = overlay.type === 'caption' ? captionHeight(overlay) : overlay.height;
   return { left: overlay.x, top: overlay.y, right: overlay.x + overlay.width, bottom: overlay.y + height };
 }
@@ -31,9 +32,9 @@ export function resizeMeme(meme: MemeOverlay, handle: Handle, p: Point, canvas: 
   return { x: round(east ? anchorX : anchorX - width), y: round(south ? anchorY : anchorY - height), width, height };
 }
 
-const handlesOf = (overlay: Overlay): Handle[] => overlay.type === 'caption' ? ['nw', 'ne', 'sw', 'se', 'w', 'e'] : ['nw', 'ne', 'sw', 'se'];
+const handlesOf = (overlay: VisualOverlay): Handle[] => overlay.type === 'caption' ? ['nw', 'ne', 'sw', 'se', 'w', 'e'] : ['nw', 'ne', 'sw', 'se'];
 
-type Gesture = { pointerId: number; handle: Handle | null; start: Point; startClient: Point; overlay: Overlay; moved: boolean };
+type Gesture = { pointerId: number; handle: Handle | null; start: Point; startClient: Point; overlay: VisualOverlay; moved: boolean };
 type Props = {
   overlays: readonly Overlay[]; timeMs: number; canvas: Canvas; scale: number; selected: Overlay | null; preview: Overlay | null; editingId: string | null; readOnly: boolean;
   onSelect: (id: string | null) => void; onPreview: (overlay: Overlay | null) => void; onCommit: (command: VideoCommand) => void; onEditCaption: (caption: CaptionOverlay) => void;
@@ -42,21 +43,21 @@ type Props = {
 export function OverlayLayer({ overlays, timeMs, canvas, scale, selected, preview, editingId, readOnly, onSelect, onPreview, onCommit, onEditCaption }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
-  const latest = useRef<Overlay | null>(null);
+  const latest = useRef<VisualOverlay | null>(null);
   const t = Math.floor(timeMs);
   const logical = (event: { clientX: number; clientY: number }) => toLogical(event.clientX, event.clientY, surface.current!.getBoundingClientRect(), scale);
 
   // 뒤쪽이 위에 그려지므로 배열 끝부터 찾는다. 지금 보이는 요소만 잡힌다.
-  function hit(p: Point) {
+  function hit(p: Point): VisualOverlay | null {
     for (let i = overlays.length - 1; i >= 0; i--) {
       const overlay = overlays[i];
-      if (!isVisible(overlay, t)) continue;
+      if (!isVisual(overlay) || !isVisible(overlay, t)) continue;
       const box = overlayBox(overlay);
       if (p.x >= box.left && p.x <= box.right && p.y >= box.top && p.y <= box.bottom) return overlay;
     }
     return null;
   }
-  function begin(event: ReactPointerEvent, overlay: Overlay, handle: Handle | null) {
+  function begin(event: ReactPointerEvent, overlay: VisualOverlay, handle: Handle | null) {
     if (readOnly) return;
     // 남아 있던 글자 선택이 끌기로 바뀌면 브라우저가 포인터를 취소한다(pointercancel). 누를 때 기본 동작을 막는다.
     event.preventDefault();
@@ -95,7 +96,7 @@ export function OverlayLayer({ overlays, timeMs, canvas, scale, selected, previe
     if (!current.moved && Math.hypot(event.clientX - current.startClient.x, event.clientY - current.startClient.y) < DRAG_START_PX) return;
     current.moved = true;
     const p = logical(event), { overlay, handle } = current;
-    let next: Overlay;
+    let next: VisualOverlay;
     if (!handle) {
       const { dx, dy } = moveWithin(overlayBox(overlay), p.x - current.start.x, p.y - current.start.y, canvas);
       next = { ...overlay, x: round(overlay.x + dx), y: round(overlay.y + dy) };
@@ -106,7 +107,7 @@ export function OverlayLayer({ overlays, timeMs, canvas, scale, selected, previe
   }
 
   const shown = preview ?? selected;
-  const visible = shown && (preview || isVisible(shown, t)) ? shown : null;
+  const visible = shown && isVisual(shown) && (preview || isVisible(shown, t)) ? shown : null;
   const box = visible && overlayBox(visible);
   const scaled = box && { left: box.left * scale, top: box.top * scale, width: (box.right - box.left) * scale, height: (box.bottom - box.top) * scale };
   return <div ref={surface} className="selection-surface overlay-surface" data-testid="overlay-surface" onPointerDown={onPointerDown} onPointerMove={onPointerMove}

@@ -1,4 +1,4 @@
-// 영상 편집기 내장 효과음 12개·배경음악 4곡을 코드로 합성한다(사용자 결정 2026-11-10: 소리는 Claude가 코드로 합성).
+// 영상 편집기 내장 효과음 23개(2026-12-04 게임 장면용 11개 추가)·배경음악 4곡을 코드로 합성한다(사용자 결정 2026-11-10: 소리는 Claude가 코드로 합성).
 // 외부 소리·샘플을 쓰지 않으므로 외부 권리가 없다. 결과는 48kHz 16비트 모노 WAV(영상 계약 §2·§5).
 // 같은 코드는 같은 바이트를 만든다(잡음은 고정 씨앗). 한 번 배포한 ID는 지우지 않는다.
 //   node scripts/make-sounds.mjs
@@ -73,6 +73,67 @@ function sadTrombone() {
   [[-2, 0, 0.42], [-3, 0.45, 0.42], [-4, 0.9, 0.42], [-5, 1.35, 1.0]].forEach(([note, at, len], i) => add(out, at, len, horn(hz(note), len, i === 3)));
   return out;
 }
+// ---- 게임 장면용 효과음(2026-12-04). 게임 화면 녹화 쇼츠에서 많이 쓰는 순간(폭발·긴장·떨어짐·성공·놀람·경고·타격)용이다. ----
+function boom() {
+  const rnd = noise(41); let low = 0, low2 = 0, phase = 0;
+  return tone(1.5, t => {
+    const cut = 0.02 + 0.12 * Math.exp(-t * 6); low += cut * (rnd() - low); low2 += cut * (low - low2);
+    phase += TAU * (38 + 70 * Math.exp(-t * 10)) / RATE;
+    return Math.min(1, t / 0.004) * (3 * Math.exp(-t * 3) * low2 + 0.8 * Math.exp(-t * 4) * Math.sin(phase));
+  });
+}
+function dun() {
+  const out = new Float32Array(Math.round(1.6 * RATE));
+  const hit = (f, decay) => { let phase = 0; return t => { phase += TAU * f * (1 + 0.25 * Math.exp(-t * 30)) / RATE; return Math.min(1, t / 0.005) * Math.exp(-t * decay) * (Math.sin(phase) + 0.5 * Math.sin(2 * phase) + 0.3 * Math.sin(3 * phase)); }; };
+  add(out, 0, 0.5, hit(hz(-15), 6));
+  add(out, 0.32, 1.28, hit(hz(-16), 2.2));
+  return out;
+}
+function fall() {
+  let phase = 0;
+  return tone(1.2, t => { const f = 1500 * Math.pow(250 / 1500, Math.min(1, t / 1.1)); phase += TAU * f / RATE; return Math.min(1, t / 0.02) * Math.max(0, 1 - Math.max(0, t - 1.0) / 0.2) * Math.sin(phase); });
+}
+function levelUp() {
+  const out = new Float32Array(Math.round(0.95 * RATE));
+  const square = f => t => [1, 3, 5, 7].reduce((s, n) => s + Math.sin(TAU * f * n * t) / n, 0);
+  [12, 16, 19, 24, 28, 31].forEach((note, i) => { const last = i === 5, voice = square(hz(note)); add(out, i * 0.07, last ? 0.6 : 0.08, t => Math.min(1, t / 0.004) * Math.exp(-t * (last ? 4 : 12)) * voice(t)); });
+  return out;
+}
+function siren() {
+  let phase = 0;
+  return tone(1.2, t => { const f = Math.floor(t / 0.3) % 2 ? 660 : 880; phase += TAU * f / RATE; return envelope(t, 1.2, 0.02) * (Math.sin(phase) + 0.3 * Math.sin(3 * phase)); });
+}
+function coin() {
+  const out = new Float32Array(Math.round(0.55 * RATE));
+  const square = f => t => [1, 3, 5].reduce((s, n) => s + Math.sin(TAU * f * n * t) / n, 0);
+  add(out, 0, 0.08, t => square(hz(23))(t));
+  add(out, 0.08, 0.47, t => Math.exp(-t * 6) * square(hz(28))(t));
+  return out;
+}
+function glass() {
+  const rnd = noise(53); const out = new Float32Array(Math.round(0.9 * RATE)); let last = 0;
+  add(out, 0, 0.12, t => { const v = rnd(); const high = v - last; last = v; return 0.25 * Math.exp(-t * 40) * high; });
+  [3150, 4270, 5530, 6880, 8120].forEach((f, i) => add(out, 0.003 * i, 0.85, t => (0.3 / (i + 1)) * Math.exp(-t * (5 + i)) * Math.sin(TAU * f * t)));
+  [0.12, 0.22, 0.31].forEach((at, i) => add(out, at, 0.3, t => 0.12 * Math.exp(-t * 18) * Math.sin(TAU * (4600 + 700 * i) * t)));
+  return out;
+}
+function beeps() {
+  const out = new Float32Array(Math.round(0.8 * RATE));
+  [0, 0.25, 0.5].forEach(at => add(out, at, 0.13, t => Math.min(1, t / 0.005) * Math.max(0, 1 - Math.max(0, t - 0.11) / 0.02) * (Math.sin(TAU * 1050 * t) + 0.2 * Math.sin(TAU * 3150 * t))));
+  return out;
+}
+function drumroll() {
+  const rnd = noise(61); const out = new Float32Array(Math.round(2.6 * RATE));
+  for (let i = 0; i < 32; i++) { const gain = 0.4 + 0.6 * (i / 31); add(out, i * 0.05, 0.12, t => gain * Math.exp(-t * 30) * (0.8 * rnd() + 0.3 * Math.sin(TAU * 200 * t))); }
+  add(out, 1.6, 0.35, t => { let phase = TAU * (50 + 60 * Math.exp(-t * 20)) * t; return 0.55 * Math.exp(-t * 10) * Math.sin(phase); });
+  let last = 0;
+  add(out, 1.6, 1.0, t => { const v = rnd(); const high = v - last; last = v; return 0.4 * Math.exp(-t * 3.5) * high; });
+  return out;
+}
+function punch() {
+  const rnd = noise(71); let low = 0, phase = 0;
+  return tone(0.3, t => { low += 0.25 * (rnd() - low); phase += TAU * (70 + 110 * Math.exp(-t * 30)) / RATE; return Math.exp(-t * 35) * (0.9 * low + 0.2 * rnd()) + Math.exp(-t * 18) * Math.sin(phase); });
+}
 const SFX = {
   'sfx-boing': { label: '띠용', samples: () => tone(0.6, t => 0.5 * envelope(t, 0.6) * Math.sin(2 * Math.PI * (180 + 420 * Math.exp(-t * 6)) * t)) },
   'sfx-ding': { label: '딩동', samples: () => tone(1.2, t => 0.4 * envelope(t, 1.2) * (Math.sin(2 * Math.PI * 880 * t) + (t > 0.35 ? Math.sin(2 * Math.PI * 660 * t) : 0))) },
@@ -86,6 +147,18 @@ const SFX = {
   'sfx-sparkle': { label: '반짝', samples: () => normalize(sparkle(), 0.5) },
   'sfx-magic': { label: '뾰로롱', samples: () => normalize(magic(), 0.55) },
   'sfx-sad': { label: '아쉬워(뿌우)', samples: () => normalize(sadTrombone(), 0.6) },
+  // 게임 장면용(2026-12-04). 기존 항목의 바이트는 바뀌지 않는다.
+  'sfx-boom': { label: '쾅', samples: () => normalize(boom(), 0.8) },
+  'sfx-dun': { label: '두둥', samples: () => normalize(dun(), 0.7) },
+  'sfx-fall': { label: '떨어짐(휘이잉)', samples: () => normalize(fall(), 0.45) },
+  'sfx-levelup': { label: '레벨 업', samples: () => normalize(levelUp(), 0.5) },
+  'sfx-surprise': { label: '깜짝', samples: () => { let phase = 0; return tone(0.45, t => { phase += TAU * (600 + 1600 * (t / 0.45) ** 2) / RATE; return 0.45 * envelope(t, 0.45, 0.01) * Math.sin(phase); }); } },
+  'sfx-siren': { label: '삐뽀', samples: () => normalize(siren(), 0.4) },
+  'sfx-coin': { label: '띠링(동전)', samples: () => normalize(coin(), 0.45) },
+  'sfx-glass': { label: '쨍그랑', samples: () => normalize(glass(), 0.6) },
+  'sfx-beep': { label: '삐삐(경고)', samples: () => normalize(beeps(), 0.4) },
+  'sfx-drumroll': { label: '두구두구', samples: () => normalize(drumroll(), 0.7) },
+  'sfx-punch': { label: '퍽', samples: () => normalize(punch(), 0.8) },
 };
 
 // ---- 배경음악: 8마디 반복곡. 박자에 맞춘 악보를 합성하고 끝을 넘은 꼬리는 앞에 더해 반복 이음매를 없앤다. ----

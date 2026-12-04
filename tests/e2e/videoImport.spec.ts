@@ -63,7 +63,8 @@ test('가져오기 실패: 영상이 아닌 파일·깨진 파일·지원하지 
   const ids = () => page.evaluate(async () => (await import('/src/video/mediaStore.ts' as string)).listMediaIds());
   const beforeIds = await ids();
   const cases: [string, Buffer, RegExp][] = [
-    ['메모.webm', Buffer.from('그냥 글자 파일이에요'), /영상 파일이 아니에요/],
+    // 2026-12-04부터 영상·소리 파일을 함께 받으므로 안내가 '영상이나 소리 파일이 아니에요'다.
+    ['메모.webm', Buffer.from('그냥 글자 파일이에요'), /영상이나 소리 파일이 아니에요/],
     // MP4 머리(ftyp)만 있고 나머지는 엉터리.
     ['깨짐.mp4', Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(4000, 7)]), /읽지 못했어요|영상이 들어 있지 않은/],
     // 앞 4KB만 남은 WebM.

@@ -4,11 +4,12 @@
 import { fail, type Failure } from '../domain/types';
 import { createMediaHasher, HASH_CHUNK_BYTES } from '../storage/mediaHash';
 
-const ROOT = 'canvacraft-video', MEDIA = 'media', TEMP = 'tmp';
+// sounds: 사용자 소리(효과음 2단계, soundStore.ts). v0.0.8 이하의 정리 코드는 media·tmp만 보므로 이 폴더를 지우지 않는다.
+const ROOT = 'canvacraft-video', MEDIA = 'media', TEMP = 'tmp', SOUNDS = 'sounds';
 const ID = /^[0-9a-f]{64}$/;
 
 // 영상 작업 Worker(mediaWorker.ts)도 같은 폴더를 쓴다.
-export async function directory(name: typeof MEDIA | typeof TEMP) {
+export async function directory(name: typeof MEDIA | typeof TEMP | typeof SOUNDS) {
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(ROOT, { create: true });
   return root.getDirectoryHandle(name, { create: true });
 }

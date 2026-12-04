@@ -43,8 +43,10 @@ export function loadBuiltins(): Promise<Builtins> {
     const memes = (memeFile.assets ?? []).filter(item => checkMemeItem(item, sfxIds));
     const byId = new Map(memes.map(item => [item.id, item]));
     const musicIds = new Set(music.map(item => item.id));
+    const sfxById = new Map(sfx.map(item => [item.id, item]));
     // 숨긴 항목도 문서 검사에는 쓴다(저장된 작품이 그 ID를 참조할 수 있다). 패널에서만 뺀다.
-    const catalog: BuiltinCatalog = { meme: id => { const item = byId.get(id); return item && { id: item.id, kind: item.kind, width: item.width, height: item.height, durationMs: item.durationMs }; }, hasMusic: id => musicIds.has(id) };
+    const catalog: BuiltinCatalog = { meme: id => { const item = byId.get(id); return item && { id: item.id, kind: item.kind, width: item.width, height: item.height, durationMs: item.durationMs }; }, hasMusic: id => musicIds.has(id),
+      sfx: id => { const item = sfxById.get(id); return item && { durationMs: item.durationMs }; } };
     return { memes, sfx, music, catalog };
   })().catch(error => { loading = undefined; throw error; });
   return loading;

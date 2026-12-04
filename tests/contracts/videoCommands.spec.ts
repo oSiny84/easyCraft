@@ -6,20 +6,21 @@ import { validateVideoProject } from '../../src/domain/videoValidate';
 import type { VideoProject } from '../../src/domain/videoTypes';
 import { estimateVideoBytes } from '../../src/state/videoStore';
 import { clock, nextId } from './helpers';
-import { caption, catalog, lastOverlay, mediaA, mediaB, meme, runVideo, startVideo, twoClips, videoContent } from './videoHelpers';
+import { caption, catalog, lastOverlay, mediaA, mediaB, meme, runVideo, sound, startVideo, twoClips, videoContent } from './videoHelpers';
 
-// 영상 계약 §4·§5: 명령 19개의 실행 → 취소 → 다시 실행, 겹침 요소 따라가기, 동시 밈 수, 검사.
+// 영상 계약 §4·§5: 명령 21개의 실행 → 취소 → 다시 실행, 겹침 요소 따라가기, 동시 밈 수, 검사.
 
 type Make = (project: VideoProject) => VideoCommand;
 const clipId = (p: VideoProject, index = 0) => p.clips[index].id;
 const overlayId = (p: VideoProject, index = 0) => p.overlays[index].id;
 
-// 모든 명령이 쓸 수 있는 작품: 조각 2개, 자막 1개(0~2초), 스티커 1개(3~6초), 밈 영상 1개(1~4초).
+// 모든 명령이 쓸 수 있는 작품: 조각 2개, 자막 1개(0~2초), 스티커 1개(3~6초), 밈 영상 1개(1~4초), 효과음 1개(5초, 1.2초 길이).
 function prepared() {
   const { store } = twoClips();
   runVideo(store, caption(0));
   runVideo(store, meme('cat-hop', 3000));
   runVideo(store, meme('dog-bark', 1000));
+  runVideo(store, sound('sfx-ding', 5000));
   return store;
 }
 
@@ -43,9 +44,11 @@ const everyCommand: Record<string, Make> = {
   deleteOverlay: p => ({ type: 'deleteOverlay', overlayId: overlayId(p) }),
   setMemeSound: p => ({ type: 'setMemeSound', overlayId: overlayId(p, 1), soundOn: false }),
   setAudio: () => ({ type: 'setAudio', originalVolume: 0.5, musicId: 'happy', musicVolume: 1 }),
+  addSound: () => sound('sfx-pop', 8000),
+  setSoundVolume: p => ({ type: 'setSoundVolume', overlayId: overlayId(p, 3), volume: 0.5 }),
 };
 
-test('명령 목록이 계약의 19개와 같다', () => expect(Object.keys(everyCommand).length).toBe(19));
+test('명령 목록이 계약의 21개와 같다', () => expect(Object.keys(everyCommand).length).toBe(21));
 
 for (const [name, make] of Object.entries(everyCommand)) test(`${name}: 실행 → 취소 → 다시 실행`, () => {
   const store = prepared();

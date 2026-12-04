@@ -99,7 +99,8 @@ test('원본 열기 실패: 문서·형식·항목이 맞지 않으면 열지 �
     ['문서 값 위반', rebuild(file, entries => entries.map(e => e.name === 'project.json' ? { ...e, blob: json({ ...project, fps: 60, mediaManifest: project.mediaManifest.filter(m => m.byteLength !== 50_000) }) } : e)), 'INVALID_VALUE'],
     ['JSON이 아님', rebuild(file, entries => entries.map(e => e.name === 'project.json' ? { ...e, blob: new Blob(['{']) } : e)), 'INVALID_VALUE'],
     ['같은 이름 항목 두 개', rebuild(file, entries => [...entries, entries[0]]), 'INVALID_VALUE'],
-    ['항목 23개', rebuild(file, entries => [...entries, ...Array.from({ length: 19 }, (_, i) => ({ name: `x${i}`, blob: new Blob(['x']) }))]), 'LIMIT_EXCEEDED'],
+    // 항목 상한 52(manifest·project + 영상 20 + 사용자 소리 30, 2026-12-04에 22에서 올림). 4개 + 49개 = 53개.
+    ['항목 53개', rebuild(file, entries => [...entries, ...Array.from({ length: 49 }, (_, i) => ({ name: `x${i}`, blob: new Blob(['x']) }))]), 'LIMIT_EXCEEDED'],
     ['끝이 잘린 파일', Promise.resolve(file.slice(0, file.size - 10)), 'INVALID_VALUE'],
     ['ZIP이 아님', Promise.resolve(new Blob([randomBytes(5000)])), 'INVALID_VALUE'],
   ];

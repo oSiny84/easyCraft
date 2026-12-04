@@ -15,12 +15,15 @@ import { directory, readMedia } from './mediaStore';
 
 export const OUTPUT_SCALE = 1.5;
 export const VIDEO_BITRATE = 8_000_000;
-export type ExportMeme = { id: string; kind: 'sticker' | 'clip'; durationMs: number; blob: Blob; soundBlob: Blob | null };
+// soundId: 밈에 붙은 효과음 ID(없으면 null). 소리 바이트는 sounds에 소리 ID별로 한 번만 넘긴다.
+export type ExportMeme = { id: string; kind: 'sticker' | 'clip'; durationMs: number; blob: Blob; soundId: string | null };
+// 효과음 하나. 효과음 요소와 소리 켠 밈이 이 ID로 찾는다. durationMs만큼 풀어 둔다.
+export type ExportSound = { id: string; blob: Blob; durationMs: number };
 export type ExportRequest = {
   type: 'export'; project: VideoProject;
   // 자막 그림(1.5배)과 논리 상자. 메인 스레드가 layoutText로 그린다.
   captions: { id: string; image: ImageBitmap; left: number; top: number; width: number; height: number }[];
-  memes: ExportMeme[]; music: { blob: Blob; durationMs: number } | null;
+  memes: ExportMeme[]; sounds: ExportSound[]; music: { blob: Blob; durationMs: number } | null;
 };
 export type ExportProgress = { type: 'progress'; done: number; total: number };
 export type ExportDone = { type: 'done'; file: string; container: 'mp4' | 'webm'; bytes: number; durationMs: number; frames: number };
@@ -128,16 +131,23 @@ export async function runExport(request: ExportRequest, isCancelled: () => boole
     const memeReaders = new Map<string, LoopReader>();
     const music = request.music && project.audio.musicId && project.audio.musicVolume > 0 ? LoopReader.create(request.music.blob, request.music.durationMs) : null;
     if (music) readers.push(music);
+    // 효과음: 효과음 요소(startMs에 1회 × volume)와 소리 켠 밈의 효과음(startMs에 1회 × 1). 반복마다 다시 내지 않는다(계약 §8).
+    // 소리는 소리 ID마다 그 길이만큼 한 번 풀어 둔다(48kHz 스테레오 Float32. 1초에 약 384KB).
+    const soundById = new Map(request.sounds.map(item => [item.id, item]));
     const sfx = new Map<string, { left: Float32Array; right: Float32Array }>();
-    for (const meme of memeOverlays) {
-      const item = memeById.get(meme.memeId)!;
-      if (meme.soundOn && item.soundBlob && !sfx.has(item.id)) {
-        // 효과음은 3초 이내라 한 번에 풀어 둔다.
-        const reader = await AudioReader.open(item.soundBlob); const length = Math.ceil(3 * MIX_RATE);
-        const left = new Float32Array(length), right = new Float32Array(length);
-        await reader.addTo(left, right, 0, length, 1); reader.close();
-        sfx.set(item.id, { left, right });
-      }
+    const cues: { startFrame: number; soundId: string; gain: number }[] = [];
+    for (const overlay of project.overlays) {
+      const soundId = overlay.type === 'sound' ? overlay.soundId : overlay.type === 'meme' && overlay.soundOn ? memeById.get(overlay.memeId)?.soundId ?? null : null;
+      if (soundId) cues.push({ startFrame: Math.round((overlay.startMs / 1000) * MIX_RATE), soundId, gain: overlay.type === 'sound' ? overlay.volume : 1 });
+    }
+    for (const { soundId } of cues) {
+      if (sfx.has(soundId)) continue;
+      const item = soundById.get(soundId);
+      if (!item) throw new ExportStop('ASSET_MISSING', '효과음을 찾을 수 없어요.');
+      const reader = await AudioReader.open(item.blob); const length = Math.ceil((item.durationMs / 1000) * MIX_RATE);
+      const left = new Float32Array(length), right = new Float32Array(length);
+      try { await reader.addTo(left, right, 0, length, 1); } finally { reader.close(); }
+      sfx.set(soundId, { left, right });
     }
     let mixedFrames = 0;
     const totalFrames = Math.round(seconds * MIX_RATE);
@@ -168,7 +178,7 @@ export async function runExport(request: ExportRequest, isCancelled: () => boole
             await reader.addTo(left, right, from - a, to - from, project.audio.originalVolume);
           }
         }
-        // 밈 영상 소리(소리 켠 밈, 반복 포함 × 1)와 효과음(soundOn인 밈의 startMs에 1회).
+        // 밈 영상 소리(소리 켠 밈, 반복 포함 × 1).
         for (const meme of memeOverlays) {
           if (!meme.soundOn) continue;
           const item = memeById.get(meme.memeId)!;
@@ -179,11 +189,12 @@ export async function runExport(request: ExportRequest, isCancelled: () => boole
             if (!reader) { reader = LoopReader.create(item.blob, item.durationMs); await reader.seek(from - startFrame); memeReaders.set(meme.id, reader); readers.push(reader); }
             await reader.addTo(left, right, from - a, to - from, 1);
           }
-          const effect = sfx.get(item.id);
-          if (effect) {
-            const effectFrom = Math.max(a, startFrame), effectTo = Math.min(b, startFrame + effect.left.length);
-            for (let i = effectFrom; i < effectTo; i++) { left[i - a] += effect.left[i - startFrame]; right[i - a] += effect.right[i - startFrame]; }
-          }
+        }
+        // 효과음. 작품 끝을 넘는 부분은 totalFrames에서 멈추므로 잘린다.
+        for (const cue of cues) {
+          const effect = sfx.get(cue.soundId)!;
+          const effectFrom = Math.max(a, cue.startFrame), effectTo = Math.min(b, cue.startFrame + effect.left.length);
+          for (let i = effectFrom; i < effectTo; i++) { left[i - a] += cue.gain * effect.left[i - cue.startFrame]; right[i - a] += cue.gain * effect.right[i - cue.startFrame]; }
         }
         // 배경음악: 0초부터 반복, 작품 끝에서 자른다(× musicVolume).
         if (music) await music.addTo(left, right, 0, count, project.audio.musicVolume);

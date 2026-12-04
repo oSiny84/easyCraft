@@ -1,6 +1,8 @@
 // 영상 편집 화면(영상 기획안 §3). 상단 바·왼쪽 도구·가운데 작업 공간·아래 띠는 슬라이드 편집기와 같은 모양이고, 아래 띠만 타임라인이다.
 // 영상 가져오기(파일 선택·끌어놓기), 미리보기 재생, 타임라인(재생 막대·확대·다듬기), 자르기·지우기·순서·조각 소리(V4),
-// 자막 추가·입력·서식·끌기·크기·보이는 시간(V5), 움직이는 밈·밈 영상·효과음·원본 소리·배경음악(V6), MP4/WebM 내보내기(V7).
+// 자막 추가·입력·서식·끌기·크기·보이는 시간(V5), 움직이는 밈·밈 영상·효과음·원본 소리·배경음악(V6), MP4/WebM 내보내기(V7),
+// 효과음 따로 넣기(2026-12-04: 재생 막대 위치에 넣기, 타임라인 막대로 시작만 옮기기, 크기 2단계),
+// 소리 파일 가져오기와 내 효과음(효과음 2단계: 끌어놓기·파일 선택이 영상과 소리를 앞부분 바이트로 구분한다).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { Icon } from '../components/Icon';
 import { Menu, type MenuAnchor } from '../components/Menu';
@@ -10,7 +12,7 @@ import { TextEditor, type TextEditorHandle } from '../editor/TextEditor';
 import type { VideoCommand } from '../commands/videoApply';
 import { clipLength, clipStarts, locate, totalMs } from '../domain/timeline';
 import { CANVAS, CLIP_SPEEDS, VIDEO_LIMITS } from '../domain/videoLimits';
-import type { AudioSettings, CaptionOverlay, ClipSpeed, Media, MemeOverlay, Overlay, VideoProject } from '../domain/videoTypes';
+import type { AudioSettings, CaptionOverlay, ClipSpeed, Media, MemeOverlay, Overlay, SoundVolume, VideoProject } from '../domain/videoTypes';
 import { centeredAt, toLogical, type Point } from '../editor/geometry';
 import { layoutText } from '../rendering/text/layoutText';
 import { createAutosave, type Autosave, type SaveState } from '../state/autosave';
@@ -21,16 +23,21 @@ import type { SessionLock } from '../storage/locks';
 import { formatBytes, formatDuration } from './format';
 import { frameAt } from './frameAt';
 import { importMedia } from './importMedia';
+import { importSound } from './importSound';
+import { sniffAudio, sniffContainer } from './sniff';
+import { addLibrarySound, listLibrarySounds, removeLibrarySound, type LibrarySound } from './soundLibrary';
+import { markSoundSearchNotice, openSoundSearch, soundSearchNoticeSeen } from './soundSearch';
 import { freeBytes, readMedia } from './mediaStore';
+import { readSound } from './soundStore';
 import { PreviewPlayer, type PlayerState } from './previewPlayer';
 import { saveVideoProject } from './videoDatabase';
 import { exportVideo } from './exportVideo';
 import { expectedFileBytes, serializeVideoProject } from './videoFile';
-import { builtinBlob, type Builtins, type MemeItem } from './builtins';
+import { builtinBlob, type Builtins, type MemeItem, type SoundItem } from './builtins';
 import { cachedCaption } from './captionImage';
 import { MEME_DRAG_TYPE, MemePanel } from './MemePanel';
 import { MemePreview } from './memePreview';
-import { SoundPanel } from './SoundPanel';
+import { SoundPanel, useListen } from './SoundPanel';
 import { drawOverlays, isVisible, type ComposeAssets } from './compose';
 import { OverlayLayer } from './OverlayLayer';
 import { VideoTimeline } from './VideoTimeline';
@@ -47,6 +54,8 @@ const VIDEO_TOOLS: readonly Tool<VideoToolId>[] = [
 ];
 const PANEL_MIN_WINDOW = 1200;
 const ACCEPT = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm';
+const SOUND_ACCEPT = 'audio/*,.mp3,.wav,.ogg,.oga,.flac,.m4a,.aac,.webm';
+const HEX_ID = /^[0-9a-f]{64}$/;
 const SAVE_LABEL: Record<SaveState, string> = { saved: '저장됨', dirty: '변경 있음', saving: '저장 중…', failed: '저장 실패' };
 export const isUntouchedVideo = (project: VideoProject) => project.revision === 0 && !project.clips.length && !project.overlays.length;
 
@@ -76,7 +85,7 @@ function spaceTogglesPlay(event: KeyboardEvent, byKeyboard: boolean) {
 
 // 원본 파일로 만든다. 실패하면 안내 문구를 돌려준다.
 export async function downloadOriginal(project: VideoProject): Promise<string | null> {
-  const result = await serializeVideoProject(project, readMedia);
+  const result = await serializeVideoProject(project, readMedia, { sounds: readSound });
   if (!result.ok) return result.message;
   download(result.blob, downloadName(project.title, 'canvavideo'));
   return null;
@@ -160,6 +169,11 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
   const autosave = useRef<Autosave | null>(null);
   const openInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
+  const soundInput = useRef<HTMLInputElement>(null);
+  // 이 컴퓨터의 "내 효과음" 보관함(soundLibrary.ts). null: 읽는 중이거나 읽지 못함.
+  const [library, setLibrary] = useState<LibrarySound[] | null>(null);
+  const reloadLibrary = useCallback(() => listLibrarySounds().then(setLibrary, () => setLibrary([])), []);
+  useEffect(() => { void reloadLibrary(); }, [reloadLibrary]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const preview = useRef<PreviewPlayer | null>(null);
   useEffect(() => { setTitle(project.title); }, [project.title]);
@@ -196,18 +210,22 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
   }, []);
   useEffect(() => { memes.current?.setItems(builtins?.memes ?? []); preview.current?.redraw(); }, [builtins]);
   useEffect(() => { if (!player.playing) memes.current?.pauseAll(); }, [player.playing]);
-  // 쓰는 소리만 풀어 둔다(배경음악 + 소리 켠 밈의 효과음).
+  // 쓰는 소리만 풀어 둔다(배경음악 + 효과음 요소 + 소리 켠 밈의 효과음).
   useEffect(() => {
     if (!builtins) return;
     const wanted = new Set<string>();
     if (project.audio.musicId) wanted.add(project.audio.musicId);
-    for (const overlay of project.overlays) if (overlay.type === 'meme' && overlay.soundOn) { const soundId = builtins.memes.find(item => item.id === overlay.memeId)?.soundId; if (soundId) wanted.add(soundId); }
+    for (const overlay of project.overlays) {
+      if (overlay.type === 'sound') wanted.add(overlay.soundId);
+      if (overlay.type === 'meme' && overlay.soundOn) { const soundId = builtins.memes.find(item => item.id === overlay.memeId)?.soundId; if (soundId) wanted.add(soundId); }
+    }
     for (const id of wanted) {
       if (sounds.current.has(id)) continue;
-      const item = [...builtins.sfx, ...builtins.music].find(sound => sound.id === id);
-      if (!item) continue;
+      // 사용자 소리(64자리 hex)는 저장소에서, 내장 소리는 앱 파일에서 받는다.
+      const item = HEX_ID.test(id) ? null : [...builtins.sfx, ...builtins.music].find(sound => sound.id === id);
+      if (!HEX_ID.test(id) && !item) continue;
       sounds.current.set(id, null);
-      void builtinBlob('sounds', item).then(blob => blob && preview.current ? blob.arrayBuffer().then(bytes => preview.current!.decodeAudio(bytes)) : null)
+      void (item ? builtinBlob('sounds', item) : readSound(id)).then(blob => blob && preview.current ? blob.arrayBuffer().then(bytes => preview.current!.decodeAudio(bytes)) : null)
         .then(buffer => { if (buffer) sounds.current.set(id, buffer); else sounds.current.delete(id); }, () => sounds.current.delete(id));
     }
   }, [builtins, project.audio.musicId, project.overlays]);
@@ -215,11 +233,11 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
     preview.current?.setSoundPlan(() => {
       const current = store.getProject();
       const music = current.audio.musicId ? sounds.current.get(current.audio.musicId) : null;
+      // 효과음 요소는 × volume, 소리 켠 밈의 효과음은 × 1(계약 §8 소리 섞기, 내보내기와 같은 규칙).
       const effects = current.overlays.flatMap(overlay => {
-        if (overlay.type !== 'meme' || !overlay.soundOn) return [];
-        const soundId = builtins?.memes.find(item => item.id === overlay.memeId)?.soundId;
+        const soundId = overlay.type === 'sound' ? overlay.soundId : overlay.type === 'meme' && overlay.soundOn ? builtins?.memes.find(item => item.id === overlay.memeId)?.soundId : null;
         const buffer = soundId ? sounds.current.get(soundId) : null;
-        return buffer ? [{ atMs: overlay.startMs, buffer }] : [];
+        return buffer ? [{ atMs: overlay.startMs, buffer, volume: overlay.type === 'sound' ? overlay.volume : 1 }] : [];
       });
       return { music: music ? { buffer: music, volume: current.audio.musicVolume } : null, effects };
     });
@@ -352,6 +370,57 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
     return true;
   }
   const changeAudio = (patch: Partial<AudioSettings>) => run({ type: 'setAudio', ...patch });
+  // 효과음 넣기: 재생 막대 위치에 소리 길이로 넣는다(계약 §3 효과음). 작품 끝을 넘으면 끝에서 잘려 난다.
+  // 재생 막대는 그대로 두어 같은 자리에 이어서 넣거나 조금 옮겨 또 넣을 수 있다.
+  function addSound(item: SoundItem) {
+    flushEdit(() => {
+      const length = totalMs(store.getProject().clips);
+      if (!length) { setStatus('영상을 먼저 넣어 주세요.'); return; }
+      preview.current?.pause();
+      const startMs = Math.floor(Math.min(preview.current?.state.timeMs ?? 0, length - 1));
+      run({ type: 'addSound', soundId: item.id, startMs, volume: 1 });
+    });
+  }
+  const { listen, listenUser } = useListen();
+  const soundItem = (soundId: string) => builtins?.sfx.find(item => item.id === soundId);
+  // 효과음 이름: 내장 목록 → 내 효과음 보관함 → (다른 컴퓨터에서 연 작품의 소리처럼 보관함에 없으면) '내 소리'.
+  const soundLabel = (soundId: string) => soundItem(soundId)?.label ?? library?.find(item => item.id === soundId)?.name ?? (HEX_ID.test(soundId) ? '내 소리' : soundId);
+  // 내 효과음을 재생 막대 위치에 넣는다. 소리 정보를 함께 넘겨 작품 문서에 등록한다(계약 §4 addSound).
+  function addLibrarySoundToWork(item: LibrarySound) {
+    flushEdit(() => {
+      const length = totalMs(store.getProject().clips);
+      if (!length) { setStatus('영상을 먼저 넣어 주세요.'); return; }
+      preview.current?.pause();
+      const startMs = Math.floor(Math.min(preview.current?.state.timeMs ?? 0, length - 1));
+      run({ type: 'addSound', soundId: item.id, startMs, volume: 1, userSound: { id: item.id, byteLength: item.byteLength, durationMs: item.durationMs, channels: item.channels } });
+    });
+  }
+  // 소리 파일 하나를 가져와 보관함에 넣고, 편집할 수 있고 영상이 있으면 재생 막대 위치에 넣는다.
+  async function importSoundFile(file: File, label: string): Promise<boolean> {
+    const result = await importSound(file);
+    if (!result.ok) { setStatus(label + result.message); return false; }
+    const item = await addLibrarySound(result.sound).catch(() => null);
+    await reloadLibrary();
+    const length = totalMs(store.getProject().clips);
+    if (readOnly || !length || !item) { setStatus(item ? '내 효과음에 넣었어요. 영상을 넣은 뒤 카드를 눌러 넣어 주세요.' : '소리를 넣지 못했어요.'); return !!item; }
+    addLibrarySoundToWork(item);
+    return true;
+  }
+  // 인터넷에서 효과음 찾기(효과음 3단계). 인터넷이 없으면 알리고, 처음이면 안내 창을 먼저 띄운다(안내 창의 '열기'가 새 탭을 연다).
+  // 새 탭은 누르기 처리 안에서 바로 연다(await 뒤에 열면 팝업으로 막힌다).
+  const [searchAsk, setSearchAsk] = useState<string | null>(null);
+  const SEARCH_HINT = "새 창에서 마음에 드는 소리를 내려받은 다음, 이 화면에 끌어다 놓거나 '파일에서 가져오기'로 넣어 주세요.";
+  function searchSounds(query: string) {
+    if (!navigator.onLine) { setStatus('인터넷이 연결되어 있어야 찾을 수 있어요.'); return; }
+    if (!soundSearchNoticeSeen()) { setSearchAsk(query); return; }
+    openSoundSearch(query);
+    setStatus(SEARCH_HINT);
+  }
+  async function removeFromLibrary(item: LibrarySound) {
+    await removeLibrarySound(item.id).catch(() => undefined);
+    await reloadLibrary();
+    setStatus(`${item.name}을(를) 내 효과음에서 뺐어요. 이미 넣은 작품의 소리는 그대로예요.`);
+  }
 
   // 입력 중에는 초안에만 적용해 확정할 때 취소 한 번으로 묶는다. 입력 중이 아니면 바로 명령을 보낸다.
   const applyCaptionStyle = useCallback((patch: TextStylePatch & { backdrop?: 'none' | 'band' }) => {
@@ -361,21 +430,30 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
   }, [run, selectedOverlay]);
 
   // 파일 선택·끌어놓기가 모두 이 경로를 쓴다. 하나씩 넣고, 실패한 파일은 작품을 건드리지 않는다.
+  // 앞부분 바이트로 나눈다: WAV·MP3·OGG·FLAC은 소리, MP4·MOV·WebM은 영상(영상 트랙 없이 소리만 들었으면 소리로 다시 넣는다), 그 밖은 안내만 한다.
   async function importFiles(files: readonly File[]) {
     if (readOnly || importing || !files.length) return;
     const controller = new AbortController();
-    let added = 0;
+    let added = 0, soundsAdded = 0;
     for (const [index, file] of files.entries()) {
       if (controller.signal.aborted) break;
+      const label = files.length > 1 ? `${index + 1}번째 파일: ` : '';
       setImporting({ done: 0, total: file.size, index, count: files.length, controller });
+      const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+      if (sniffAudio(head)) { if (await importSoundFile(file, label)) soundsAdded++; continue; }
+      if (!sniffContainer(head)) { setStatus(label + '영상이나 소리 파일이 아니에요.'); continue; }
       const result = await importMedia(file, { signal: controller.signal, lengthLimit: readLengthLimit(), onProgress: (done, total) => setImporting({ done, total, index, count: files.length, controller }) });
-      if (!result.ok) { setStatus(files.length > 1 ? `${index + 1}번째 파일: ${result.message}` : result.message); continue; }
+      if (!result.ok) {
+        if ('audioOnly' in result && result.audioOnly) { if (await importSoundFile(file, label)) soundsAdded++; continue; }
+        setStatus(label + result.message); continue;
+      }
       setThumbs(current => new Map(current).set(result.media.id, result.thumbnail));
       const outcome = run({ type: 'addClip', media: result.media });
       if (outcome.ok) added++;
     }
     setImporting(null);
     if (added) { setStatus(added > 1 ? `영상 ${added}개를 넣었어요.` : '영상을 넣었어요.'); seek(totalMs(store.getProject().clips) - clipLength(store.getProject().clips.at(-1)!)); }
+    else if (soundsAdded && totalMs(store.getProject().clips)) setStatus(soundsAdded > 1 ? `효과음 ${soundsAdded}개를 넣었어요.` : '효과음을 넣었어요.');
     void freeBytes().then(setFree);
   }
 
@@ -508,6 +586,8 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
   }
   function startFromHere() {
     if (!overlay) return;
+    // 효과음은 시작만 옮기고 길이는 소리 길이 그대로다.
+    if (overlay.type === 'sound') { run({ type: 'setOverlayTime', overlayId: overlay.id, startMs: Math.floor(Math.min(player.timeMs, total - 1)), durationMs: overlay.durationMs }); return; }
     let startMs = Math.floor(Math.min(player.timeMs, total - 1)), durationMs = overlay.durationMs, note = '';
     if (startMs + durationMs > total) { durationMs = total - startMs; note = '영상 끝까지만 보이도록 줄였어요.'; }
     if (durationMs < VIDEO_LIMITS.overlayMinMs) { startMs = Math.max(0, total - VIDEO_LIMITS.overlayMinMs); durationMs = Math.min(VIDEO_LIMITS.overlayMinMs, total); note = '영상 끝이라 조금 앞에서 시작하게 했어요.'; }
@@ -541,7 +621,8 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
     </div>
     : tool === 'meme'
     ? <MemePanel memes={builtins?.memes ?? null} disabled={readOnly} onAdd={item => addMeme(item)} />
-    : <SoundPanel audio={project.audio} music={builtins?.music ?? null} disabled={readOnly} onChange={changeAudio} />;
+    : <SoundPanel audio={project.audio} music={builtins?.music ?? null} sfx={builtins?.sfx ?? null} library={library} disabled={readOnly} onChange={changeAudio} onAddSound={addSound}
+      onImport={() => soundInput.current?.click()} onAddLibrary={addLibrarySoundToWork} onRemoveLibrary={item => void removeFromLibrary(item)} onSearch={searchSounds} />;
 
   return <div className="app video-app" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (event.dataTransfer.types.includes(MEME_DRAG_TYPE)) { dropOnStage(event); return; } void importFiles([...event.dataTransfer.files]); }}>
     <header className="topbar">
@@ -562,6 +643,7 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
     </header>
     <input ref={openInput} data-testid="open-video-file" type="file" accept=".canvavideo" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void afterSaved(() => void onOpenFile(file).then(problem => { if (problem) setStatus(problem); })); }} />
     <input ref={importInput} data-testid="import-video" type="file" accept={ACCEPT} multiple hidden onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void importFiles(files); }} />
+    <input ref={soundInput} data-testid="import-sound" type="file" accept={SOUND_ACCEPT} multiple hidden onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ''; void importFiles(files); }} />
     <div className="workspace">
       <ToolRail tools={VIDEO_TOOLS} active={tool} onChange={next => flushEdit(() => setTool(next))} panel={panel} disabled={readOnly} />
       <main className="stage-area">
@@ -572,7 +654,19 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
               <button aria-pressed={captionStyle.backdrop === 'band'} title="반투명 띠" onPointerDown={event => event.preventDefault()} onClick={() => applyCaptionStyle({ backdrop: captionStyle.backdrop === 'band' ? 'none' : 'band' })}>띠</button>
               <span className="bar-divider" />
             </>}
-            {overlay && !edit && <>
+            {overlay?.type === 'sound' && !edit && (() => {
+              const item = soundItem(overlay.soundId);
+              return <>
+                <button onClick={() => { if (item) void listen(item); else void listenUser(overlay.soundId); }}><Icon name="play" size={18} />{soundLabel(overlay.soundId)} 들어 보기</button>
+                <span className="level-group" role="group" aria-label="효과음 크기">
+                  {([[0.5, '작게'], [1, '크게']] as [SoundVolume, string][]).map(([volume, label]) => <button key={volume} className="chip" aria-pressed={overlay.volume === volume} onClick={() => run({ type: 'setSoundVolume', overlayId: overlay.id, volume })}>{label}</button>)}
+                </span>
+                <button title="재생 막대 위치에서 나게" onClick={startFromHere}>지금부터</button>
+                <span className="bar-divider" />
+                <button aria-label="효과음 지우기" title="지우기" onClick={() => run({ type: 'deleteOverlay', overlayId: overlay.id })}><Icon name="trash" size={18} /></button>
+              </>;
+            })()}
+            {overlay && overlay.type !== 'sound' && !edit && <>
               <span className="time-control" role="group" aria-label="보이는 시간">
                 <button className="icon-only" aria-label="보이는 시간 줄이기" disabled={overlay.durationMs <= VIDEO_LIMITS.overlayMinMs} onClick={() => changeDuration(-1000)}>−</button>
                 <span data-testid="overlay-duration">{seconds(overlay.durationMs)}</span>
@@ -623,7 +717,7 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
           <div className="timeline-box" ref={timelineBox}>
             <VideoTimeline project={project} timeMs={player.timeMs} pxPerSecond={pxPerSecond} selectedClip={selectedClip} selectedOverlay={selectedOverlay} readOnly={readOnly}
               onSeek={ms => flushEdit(() => seek(ms))} onSelect={id => flushEdit(() => setSelectedClip(id))} onTrim={(clipId, inMs, outMs) => run({ type: 'trimClip', clipId, inMs, outMs })}
-              memeLabel={id => builtins?.memes.find(item => item.id === id)?.label ?? id} onSelectOverlay={id => flushEdit(() => setSelectedOverlay(id))} onOverlayTime={(overlayId, startMs, durationMs) => run({ type: 'setOverlayTime', overlayId, startMs, durationMs })} />
+              memeLabel={id => builtins?.memes.find(item => item.id === id)?.label ?? id} soundLabel={soundLabel} onSelectOverlay={id => flushEdit(() => setSelectedOverlay(id))} onOverlayTime={(overlayId, startMs, durationMs) => run({ type: 'setOverlayTime', overlayId, startMs, durationMs })} />
           </div>
           <div className="zoom" aria-label="타임라인 배율">
             <input type="range" aria-label="타임라인 배율" min={0} max={ZOOM_STEPS} step={1} value={stepOfZoom(pxPerSecond, zoomLimits)} onChange={event => setZoom(zoomAtStep(Number(event.target.value), zoomLimits))} />
@@ -654,9 +748,20 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
       <h2>영상 파일을 만들었어요</h2>
       <p data-testid="export-result">{exported.container === 'mp4' ? 'MP4' : 'WebM'} 파일 · 길이 {formatDuration(exported.durationMs)} · 크기 약 {formatBytes(exported.bytes)}{exported.container === 'webm' ? ' · 이 파일도 YouTube에 올릴 수 있어요.' : ''}</p>
       <p>YouTube에 올리려면 보호자 계정으로 올려 주세요. 보호자와 함께 YouTube 스튜디오에서 '만들기 → 동영상 업로드'를 누르고 이 파일을 고르면 돼요.</p>
+      <p>앱에 든 효과음과 사용 조건을 확인한 소리만 쓰면 안전해요. 노래·영화·유명한 밈에서 딴 소리는 YouTube가 찾아내 소리를 끄거나 공개를 막을 수 있어요.</p>
       <div className="dialog-actions">
         <button className="outline" onClick={() => download(exported.file, exported.name)}>다시 받기</button>
         <button className="primary" onClick={() => setExported(null)}>닫기</button>
+      </div>
+    </div></div>}
+    {searchAsk !== null && <div className="dialog-backdrop"><div className="dialog" role="dialog" aria-modal="true" aria-label="인터넷에서 효과음 찾기">
+      <h2>인터넷에서 효과음을 찾아요</h2>
+      <p>효과음 사이트(Pixabay)가 새 창으로 열려요. 어른과 함께 찾아요.</p>
+      <p>마음에 드는 소리를 내려받은 다음, 이 화면에 끌어다 놓거나 소리 도구의 '파일에서 가져오기'로 넣어요. 15초까지 넣을 수 있어요.</p>
+      <p>노래·영화·유명한 밈에서 딴 소리는 YouTube에서 소리가 꺼지거나 공개가 막힐 수 있어요. 사용 조건을 확인한 소리를 골라요.</p>
+      <div className="dialog-actions">
+        <button className="primary" onClick={() => { const query = searchAsk; markSoundSearchNotice(); setSearchAsk(null); openSoundSearch(query); setStatus(SEARCH_HINT); }}>열기</button>
+        <button className="outline" onClick={() => setSearchAsk(null)}>취소</button>
       </div>
     </div></div>}
     {pending && <div className="dialog-backdrop"><div className="dialog" role="alertdialog" aria-modal="true" aria-label="저장 실패">

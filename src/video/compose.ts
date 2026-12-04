@@ -30,7 +30,8 @@ export function drawContain(ctx: Context, source: CanvasImageSource | null, sour
 export function drawOverlays(ctx: Context, overlays: readonly Overlay[], t: number, assets: ComposeAssets, scale: number, hiddenId?: string | null): string[] {
   const drawn: string[] = [];
   for (const overlay of overlays) {
-    if (overlay.id === hiddenId || !isVisible(overlay, t)) continue;
+    // 효과음은 소리만 있고 화면에 그리지 않는다.
+    if (overlay.type === 'sound' || overlay.id === hiddenId || !isVisible(overlay, t)) continue;
     if (overlay.type === 'caption') {
       const picture = assets.caption(overlay);
       if (picture) { ctx.drawImage(picture.image, picture.left * scale, picture.top * scale, picture.width * scale, picture.height * scale); drawn.push(overlay.id); }

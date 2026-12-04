@@ -18,6 +18,8 @@ test('밈·소리 목록의 모든 항목이 상한을 지키고 파일 해시�
   expect(new Set(ids).size).toBe(ids.length);
   expect(memes.assets.some((item: any) => item.kind === 'sticker')).toBe(true);
   expect(memes.assets.some((item: any) => item.kind === 'clip')).toBe(true);
+  // 내장 ID 규칙은 64자리 hex도 허용한다. 나중에 넣을 사용자 소리·밈 ID(바이트 해시)와 겹치지 않게 내장 ID에는 쓰지 않는다.
+  for (const id of ids) expect(/^[0-9a-f]{64}$/.test(id), id).toBe(false);
 });
 
 test('스티커는 투명 채널이 있는 애니메이션 WebP다', () => {

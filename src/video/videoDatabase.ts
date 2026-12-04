@@ -6,6 +6,8 @@ import { totalMs } from '../domain/timeline';
 import type { BuiltinCatalog, Media, VideoProject, VideoProjectSummary } from '../domain/videoTypes';
 import { validateVideoProject } from '../domain/videoValidate';
 import { readMedia, removeMediaExcept } from './mediaStore';
+import { librarySoundIds } from './soundLibrary';
+import { readSound, removeSoundsExcept } from './soundStore';
 
 const DB_NAME = 'canvacraft-video', VERSION = 1;
 
@@ -40,6 +42,13 @@ export function referencedMedia(project: Pick<VideoProject, 'clips' | 'mediaMani
 
 export type VideoSaveResult = { ok: true; revision: number } | Failure;
 
+// 저장하는 모양. 사용자 소리 목록이 비어(undefined) 있으면 필드를 빼서 앞 버전이 열 수 있게 한다(계약 §2 soundManifest).
+export function storedForm(project: VideoProject): VideoProject {
+  if (project.soundManifest !== undefined || !('soundManifest' in project)) return project;
+  const { soundManifest: _empty, ...rest } = project;
+  return rest;
+}
+
 export async function saveVideoProject(project: VideoProject, extras: { thumbnail?: { blob: Blob; revision: number } } = {}): Promise<VideoSaveResult> {
   let db: IDBDatabase | undefined;
   try {
@@ -48,13 +57,17 @@ export async function saveVideoProject(project: VideoProject, extras: { thumbnai
       const file = await readMedia(media.id);
       if (!file || file.size !== media.byteLength) return fail('ASSET_MISSING', '영상 자료를 찾을 수 없어 저장하지 못했어요.');
     }
+    for (const sound of project.soundManifest ?? []) {
+      const file = await readSound(sound.id);
+      if (!file || file.size !== sound.byteLength) return fail('ASSET_MISSING', '내 효과음 파일을 찾을 수 없어 저장하지 못했어요.');
+    }
     db = await openVideoDatabase();
     const tx = db.transaction(['projects', 'summaries', 'media'], 'readwrite');
     const finished = done(tx);
     const existing = await request<VideoProject | undefined>(tx.objectStore('projects').get(project.id));
     if (existing && existing.revision > project.revision) { tx.abort(); await finished.catch(() => undefined); return fail('REVISION_CONFLICT', '더 새로운 저장본이 있어요.'); }
     const previous = await request<VideoProjectSummary | undefined>(tx.objectStore('summaries').get(project.id));
-    tx.objectStore('projects').put(project);
+    tx.objectStore('projects').put(storedForm(project));
     for (const media of project.mediaManifest) tx.objectStore('media').put(media);
     // 미리보기가 준비되지 않으면 예전 이미지와 그 revision을 유지한다.
     const summary: VideoProjectSummary = { projectId: project.id, kind: 'video', title: project.title, updatedAt: project.updatedAt, revision: project.revision, durationMs: totalMs(project.clips),
@@ -94,24 +107,34 @@ export async function openVideoProject(projectId: string, catalog: BuiltinCatalo
       if (file && file.size === media.byteLength) { present.push(media); continue; }
       if (used.has(media.id)) return fail(file ? 'ASSET_INVALID' : 'ASSET_MISSING', '저장된 영상 자료를 찾을 수 없어요.');
     }
+    // 사용자 소리는 효과음 요소가 쓰는 것만 목록에 있다(명령이 쓰지 않는 항목을 뺀다). 바이트가 없으면 열지 않는다.
+    for (const sound of project.soundManifest ?? []) {
+      const file = await readSound(sound.id);
+      if (!file || file.size !== sound.byteLength) return fail(file ? 'ASSET_INVALID' : 'ASSET_MISSING', '저장된 내 효과음을 찾을 수 없어요.');
+    }
     return { ok: true, project: present.length === project.mediaManifest.length ? project : { ...project, mediaManifest: present } };
   } catch (error) { return storageFailure(error); }
   finally { db?.close(); }
 }
 
 // 어느 영상 작품의 자료 목록에도 없는 바이트와 메타데이터를 지운다. 배타 영상 catalog 잠금 안에서만 부른다.
+// 사용자 소리(sounds/)는 모든 작품의 soundManifest와 "내 효과음" 보관함의 id를 남긴다(효과음 2단계).
 export async function removeOrphanMedia(): Promise<number> {
   const db = await openVideoDatabase();
-  let used: Set<string>;
+  let used: Set<string>, usedSounds: Set<string>;
   try {
     const tx = db.transaction(['projects', 'media'], 'readwrite');
     const finished = done(tx);
     const projects = await request<VideoProject[]>(tx.objectStore('projects').getAll());
     used = new Set(projects.flatMap(project => project.mediaManifest.map(media => media.id)));
+    usedSounds = new Set(projects.flatMap(project => (project.soundManifest ?? []).map(sound => sound.id)));
     const keys = await request(tx.objectStore('media').getAllKeys()) as string[];
     for (const key of keys) if (!used.has(key)) tx.objectStore('media').delete(key);
     await finished;
   } finally { db.close(); }
+  // 보관함을 읽지 못하면 소리는 지우지 않는다(보관함에만 있는 소리를 잃지 않게).
+  const library = await librarySoundIds().catch(() => null);
+  if (library) { for (const id of library) usedSounds.add(id); await removeSoundsExcept(usedSounds); }
   return removeMediaExcept(used);
 }
 

@@ -265,6 +265,7 @@ body.dragging-element, body.dragging-element * { cursor: grabbing !important; us
 .overlay-bar button { width: 100%; height: 100%; min-height: 0; padding: 0 6px; overflow: hidden; border-radius: 6px; font-size: 12px; justify-content: flex-start; white-space: nowrap; text-overflow: ellipsis; touch-action: none; }
 .overlay-bar.caption button { background: #ede7fb; color: #4c1d95; border: 1px solid #c4b5fd; }
 .overlay-bar.meme button { background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; }
+.overlay-bar.sound button { background: #dcfce7; color: #166534; border: 1px solid #86efac; padding: 0 3px; }
 .overlay-bar.current button { box-shadow: 0 0 0 2px var(--accent); }
 /* 고른 막대·조각의 손잡이는 재생 막대보다 위에 둔다. 고르면 재생 막대가 그 시작으로 와서 시작 손잡이를 덮기 때문이다. */
 .overlay-bar.current { z-index: 3; }
@@ -284,6 +285,14 @@ body.dragging-element, body.dragging-element * { cursor: grabbing !important; us
 .meme-card video { aspect-ratio: 16 / 9; }
 .meme-card:hover:not(:disabled) { border-color: var(--accent); }
 .level-group { display: flex; gap: 6px; margin-bottom: 6px; }
+.sfx-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.sfx-grid li { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.sfx-card { flex: 1; min-width: 0; justify-content: flex-start; padding: 0 6px; border: 1px solid #86efac; border-radius: 8px; background: #f0fdf4; color: #166534; font-size: 13px; line-height: 1.15; text-align: left; white-space: normal; word-break: keep-all; overflow: hidden; }
+.sfx-card:hover:not(:disabled) { border-color: var(--accent); }
+/* 내 효과음은 들어 보기·지우기 단추가 함께 있어 한 줄에 하나씩 둔다. */
+.sfx-grid.my-sounds { grid-template-columns: 1fr; margin-top: 8px; }
+.sfx-search { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.sfx-search .panel-search { margin: 0; }
 .music-list { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
 .music-list li { display: flex; align-items: center; gap: 4px; }
 .music-card { flex: 1; justify-content: flex-start; border: 1px solid var(--line); border-radius: 8px; }

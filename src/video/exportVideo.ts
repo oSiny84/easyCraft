@@ -5,8 +5,9 @@ import type { VideoProject } from '../domain/videoTypes';
 import { fontCss } from '../rendering/text/fonts';
 import { builtinBlob, type Builtins } from './builtins';
 import { renderCaption } from './captionImage';
-import type { ExportDone, ExportMeme, ExportRequest } from './exportJob';
+import type { ExportDone, ExportMeme, ExportRequest, ExportSound } from './exportJob';
 import { directory } from './mediaStore';
+import { readSound } from './soundStore';
 import type { ImportReply } from './mediaWorker';
 
 export const EXPORT_SCALE = 1.5;
@@ -30,8 +31,23 @@ export async function exportVideo(project: VideoProject, builtins: Builtins | nu
     const item = builtins?.memes.find(entry => entry.id === memeId);
     const blob = item && await builtinBlob('memes', item);
     if (!item || !blob) { images.forEach(caption => caption.image.close()); return fail('ASSET_MISSING', '밈 자료를 불러오지 못했어요. 다시 시도해 주세요.'); }
-    const sound = item.soundId ? builtins!.sfx.find(entry => entry.id === item.soundId) : undefined;
-    memes.push({ id: item.id, kind: item.kind, durationMs: item.durationMs, blob, soundBlob: sound ? await builtinBlob('sounds', sound) : null });
+    memes.push({ id: item.id, kind: item.kind, durationMs: item.durationMs, blob, soundId: item.soundId });
+  }
+  // 효과음: 효과음 요소와 소리 켠 밈이 쓰는 소리만, 소리 ID마다 한 번.
+  const soundIds = new Set<string>();
+  for (const overlay of project.overlays) {
+    if (overlay.type === 'sound') soundIds.add(overlay.soundId);
+    else if (overlay.type === 'meme' && overlay.soundOn) { const soundId = memes.find(meme => meme.id === overlay.memeId)?.soundId; if (soundId) soundIds.add(soundId); }
+  }
+  const sounds: ExportSound[] = [];
+  for (const soundId of soundIds) {
+    // 사용자 소리(64자리 hex)는 저장소에서, 내장 효과음은 앱 파일(해시 확인)에서 받는다. 길이만큼 풀어 둔다(사용자 소리는 15초까지, 작품당 30종).
+    const user = project.soundManifest?.find(entry => entry.id === soundId);
+    const item = user ? null : builtins?.sfx.find(entry => entry.id === soundId);
+    const blob = user ? await readSound(soundId) : item && await builtinBlob('sounds', item);
+    const durationMs = user?.durationMs ?? item?.durationMs;
+    if (!blob || durationMs === undefined || (user && blob.size !== user.byteLength)) { images.forEach(caption => caption.image.close()); return fail('ASSET_MISSING', '효과음을 불러오지 못했어요. 다시 시도해 주세요.'); }
+    sounds.push({ id: soundId, blob, durationMs });
   }
   let music: ExportRequest['music'] = null;
   if (project.audio.musicId) {
@@ -56,7 +72,7 @@ export async function exportVideo(project: VideoProject, builtins: Builtins | nu
         else resolve(fail('EXPORT_FAILED', '영상 파일을 만들지 못했어요.'));
       };
       worker.onerror = () => resolve(fail('EXPORT_FAILED', '영상 파일을 만들지 못했어요. 새로고침한 뒤 다시 시도해 주세요.'));
-      const request: ExportRequest = { type: 'export', project, captions: images, memes, music };
+      const request: ExportRequest = { type: 'export', project, captions: images, memes, sounds, music };
       worker.postMessage(request, images.map(caption => caption.image));
     });
     if (!('container' in reply)) return reply;

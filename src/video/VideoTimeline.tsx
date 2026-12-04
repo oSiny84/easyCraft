@@ -1,6 +1,7 @@
 // 아래 타임라인 띠(영상 기획안 §3). 위부터 시간 눈금·재생 막대, 영상 조각 띠, 자막·밈 막대 줄이다.
 // 숫자 입력 없이 누르기와 끌기만 쓴다: 눈금·빈 곳을 누르거나 재생 막대를 끌면 그 시각으로 옮기고, 선택한 조각의 양 끝을 끌면 다듬는다.
 // 끄는 동안은 화면에만 보이고, 손을 떼면 trimClip 명령 하나를 보낸다(취소 한 번에 다듬기 한 번).
+// 효과음 막대는 길이가 소리 길이로 정해져 있어 손잡이 없이 시작만 옮긴다(계약 §3 효과음).
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { clipLength, clipSpeed, clipStarts, totalMs } from '../domain/timeline';
 import { VIDEO_LIMITS } from '../domain/videoLimits';
@@ -48,14 +49,23 @@ export function clampTiming(startMs: number, durationMs: number, total: number) 
   return { startMs: start, durationMs: Math.min(duration, total - start) };
 }
 
+// 효과음 시작 옮기기: 끈 거리를 10ms 단위로 더하고 작품 안(0 ~ 끝 − 1ms)으로 맞춘다. 길이는 그대로다.
+export function clampSoundStart(startMs: number, total: number) {
+  return Math.max(0, Math.min(total - 1, Math.round(startMs / 10) * 10));
+}
+
 type Props = {
   project: VideoProject; timeMs: number; pxPerSecond: number; selectedClip: string | null; selectedOverlay: string | null; readOnly: boolean;
   onSeek: (ms: number) => void; onSelect: (clipId: string | null) => void; onTrim: (clipId: string, inMs: number, outMs: number) => void;
-  memeLabel?: (memeId: string) => string; onSelectOverlay: (overlayId: string) => void; onOverlayTime: (overlayId: string, startMs: number, durationMs: number) => void;
+  memeLabel?: (memeId: string) => string; soundLabel?: (soundId: string) => string; onSelectOverlay: (overlayId: string) => void; onOverlayTime: (overlayId: string, startMs: number, durationMs: number) => void;
 };
 
-export function VideoTimeline({ project, timeMs, pxPerSecond, selectedClip, selectedOverlay, readOnly, onSeek, onSelect, onTrim, memeLabel, onSelectOverlay, onOverlayTime }: Props) {
-  const overlayLabel = (overlay: Overlay) => overlay.type === 'caption' ? overlay.text.replace(/\s+/g, ' ') : (memeLabel?.(overlay.memeId) ?? overlay.memeId);
+const KIND_LABEL: Record<Overlay['type'], string> = { caption: '자막', meme: '밈', sound: '효과음' };
+
+export function VideoTimeline({ project, timeMs, pxPerSecond, selectedClip, selectedOverlay, readOnly, onSeek, onSelect, onTrim, memeLabel, soundLabel, onSelectOverlay, onOverlayTime }: Props) {
+  const overlayLabel = (overlay: Overlay) => overlay.type === 'caption' ? overlay.text.replace(/\s+/g, ' ')
+    : overlay.type === 'meme' ? (memeLabel?.(overlay.memeId) ?? overlay.memeId)
+    : (soundLabel?.(overlay.soundId) ?? overlay.soundId);
   const scroller = useRef<HTMLDivElement>(null);
   const [trim, setTrim] = useState<Trim | null>(null);
   const [timing, setTiming] = useState<Timing | null>(null);
@@ -131,7 +141,8 @@ export function VideoTimeline({ project, timeMs, pxPerSecond, selectedClip, sele
       if (readOnly) return;
       const delta = ((next.clientX - startX) / pxPerSecond) * 1000;
       if (Math.abs(next.clientX - startX) >= 3) moved = true;
-      const wanted = part === 'body' ? clampTiming(overlay.startMs + delta, overlay.durationMs, total)
+      const wanted = overlay.type === 'sound' ? { startMs: clampSoundStart(overlay.startMs + delta, total), durationMs: overlay.durationMs }
+        : part === 'body' ? clampTiming(overlay.startMs + delta, overlay.durationMs, total)
         : part === 'end' ? clampTiming(overlay.startMs, overlay.durationMs + delta, total)
         : (() => { const start = Math.min(end - VIDEO_LIMITS.overlayMinMs, Math.max(0, Math.round((overlay.startMs + delta) / 100) * 100)); return clampTiming(start, end - start, total); })();
       current = { overlayId: overlay.id, ...wanted };
@@ -172,9 +183,11 @@ export function VideoTimeline({ project, timeMs, pxPerSecond, selectedClip, sele
         {!clips.length && <li className="clip-empty">영상을 넣으면 여기에 조각이 생겨요</li>}
       </ol>
       {overlays.length > 0 && <ol className="overlay-lanes" aria-label="자막·밈 막대" style={{ height: laneCount * 26 }}>
-        {overlays.map(overlay => <li key={overlay.id} className={`overlay-bar ${overlay.type}${overlay.id === selectedOverlay ? ' current' : ''}`} style={{ left: 12 + px(overlay.startMs), width: Math.max(16, px(overlay.durationMs)), top: (lane.get(overlay.id) ?? 0) * 26 }}>
-          <button aria-label={`${overlay.type === 'caption' ? '자막' : '밈'} ${overlayLabel(overlay)} ${formatDuration(overlay.durationMs)}`} aria-pressed={overlay.id === selectedOverlay} data-testid="overlay-bar" onPointerDown={event => dragBar(event, overlay, 'body')}>{overlayLabel(overlay)}</button>
-          {overlay.id === selectedOverlay && !readOnly && <>
+        {overlays.map(overlay => <li key={overlay.id} className={`overlay-bar ${overlay.type}${overlay.id === selectedOverlay ? ' current' : ''}`}
+          // 효과음은 작품 끝을 넘을 수 있으므로 그릴 때만 작품 끝에서 자른다(문서 값은 그대로).
+          style={{ left: 12 + px(overlay.startMs), width: Math.max(16, px(overlay.type === 'sound' ? Math.max(0, Math.min(overlay.durationMs, total - overlay.startMs)) : overlay.durationMs)), top: (lane.get(overlay.id) ?? 0) * 26 }}>
+          <button aria-label={`${KIND_LABEL[overlay.type]} ${overlayLabel(overlay)} ${formatDuration(overlay.durationMs)}`} aria-pressed={overlay.id === selectedOverlay} data-testid="overlay-bar" onPointerDown={event => dragBar(event, overlay, 'body')}>{overlay.type === 'sound' ? `🔊 ${overlayLabel(overlay)}` : overlayLabel(overlay)}</button>
+          {overlay.id === selectedOverlay && !readOnly && overlay.type !== 'sound' && <>
             <span className="bar-handle start" role="slider" aria-label="보이기 시작 시각" aria-valuenow={overlay.startMs} data-testid="bar-start" onPointerDown={event => dragBar(event, overlay, 'start')} />
             <span className="bar-handle end" role="slider" aria-label="보이기 끝 시각" aria-valuenow={overlay.startMs + overlay.durationMs} data-testid="bar-end" onPointerDown={event => dragBar(event, overlay, 'end')} />
           </>}

@@ -1,5 +1,6 @@
 // 영상 작업 Worker. 컨테이너 읽기·쓰기 라이브러리(Mediabunny)는 이 Worker에만 들어간다(메인 화면 첫 로딩 크기를 늘리지 않는다).
-// 일: 가져오기(영상 계약 §6 가져오기 2~6단계)와 내보내기(§8 출력, exportJob.ts), 애니메이션 내보내기(애니메이션 계약 §8, animationJob.ts).
+// 일: 가져오기(영상 계약 §6 가져오기 2~6단계)와 내보내기(§8 출력, exportJob.ts), 애니메이션 내보내기(애니메이션 계약 §8, animationJob.ts),
+// 소리 가져오기(효과음 2단계, soundJob.ts).
 // 가져오기
 // 순서: 앞부분 형식 확인 → 컨테이너 읽기(트랙·길이·크기·회전·코덱) → 이 PC의 해독 가능 여부 → OPFS 임시 파일로 복사하며 조각 해시
 // → media/<id>로 옮김 → 첫 프레임 해독(미리보기 그림). 어느 단계가 실패해도 임시 파일을 지우고, 작품은 부르는 쪽에서 바뀌지 않는다.
@@ -7,25 +8,28 @@ import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from 'mediabunny';
 import type { ErrorCode } from '../domain/types';
 import { VIDEO_LIMITS } from '../domain/videoLimits';
 import { limitsFor, tooLongMedia, type LengthLimit } from '../domain/videoLength';
-import type { Media } from '../domain/videoTypes';
+import type { Media, UserSound } from '../domain/videoTypes';
 import { createMediaHasher, HASH_CHUNK_BYTES } from '../storage/mediaHash';
 import { runAnimationExport, type AnimationExportRequest, type AnimationFrameMessage, type AnimationNeedFrame } from './animationJob';
 import { ExportStop, runExport, type ExportDone, type ExportProgress, type ExportRequest } from './exportJob';
 import { directory } from './mediaStore';
 import { documentMime, sniffContainer } from './sniff';
+import { importSoundFile, SoundStop } from './soundJob';
 
 // lengthLimit: 영상 길이 한도 설정(Worker에는 localStorage가 없어 화면이 넘긴다, 계약 §5).
-export type ImportRequest = { type: 'import'; file: Blob; lengthLimit: LengthLimit } | ExportRequest | { type: 'cancel' };
+export type ImportRequest = { type: 'import'; file: Blob; lengthLimit: LengthLimit } | { type: 'importSound'; file: Blob } | ExportRequest | { type: 'cancel' };
+// audioOnly: 영상 트랙이 없고 소리 트랙만 있는 MP4·WebM. 화면이 소리 가져오기로 다시 보낸다.
 export type ImportReply =
   | { type: 'progress'; done: number; total: number }
   | { type: 'done'; media: Media; thumbnail: Blob | null }
+  | { type: 'soundDone'; sound: UserSound }
   | ExportDone
-  | { type: 'fail'; code: ErrorCode; message: string };
+  | { type: 'fail'; code: ErrorCode; message: string; audioOnly?: boolean };
 
 const scope = self as unknown as { postMessage(message: ImportReply | ExportProgress | AnimationNeedFrame): void; onmessage: ((event: MessageEvent<ImportRequest | AnimationExportRequest | AnimationFrameMessage>) => void) | null };
 // 애니메이션 내보내기: 메인 화면에 요청한 장의 그림을 기다리는 자리. 한 번에 하나만 기다린다.
 let frameWaiter: { resolve: (bitmap: ImageBitmap) => void; reject: (error: Error) => void } | null = null;
-class Stop extends Error { constructor(readonly code: ErrorCode, message: string) { super(message); } }
+class Stop extends Error { constructor(readonly code: ErrorCode, message: string, readonly audioOnly = false) { super(message); } }
 let cancelled = false;
 const UNSUPPORTED = "이 영상은 이 컴퓨터에서 읽을 수 없어요. 아이폰이라면 설정 → 카메라 → 포맷에서 '높은 호환성'을 고른 뒤 다시 찍어 주세요.";
 
@@ -40,8 +44,8 @@ async function probe(file: Blob, lengthLimit: LengthLimit) {
     try { mime = documentMime((await input.getFormat()).mimeType); } catch { throw new Stop('ASSET_INVALID', '영상 파일을 읽지 못했어요. 파일이 손상됐을 수 있어요.'); }
     if (!mime) throw new Stop('MEDIA_UNSUPPORTED', 'MP4·MOV·WebM 영상만 넣을 수 있어요.');
     const track = await input.getPrimaryVideoTrack().catch(() => null);
-    if (!track) throw new Stop('ASSET_INVALID', '영상이 들어 있지 않은 파일이에요.');
     const audio = await input.getPrimaryAudioTrack().catch(() => null);
+    if (!track) throw new Stop('ASSET_INVALID', '영상이 들어 있지 않은 파일이에요.', !!audio);
     let durationMs: number, width: number, height: number, rotation: Media['rotation'], fps: number, videoCodec: string | null, audioCodec: string | null = null;
     try {
       durationMs = Math.round((await track.computeDuration()) * 1000);
@@ -146,6 +150,13 @@ scope.onmessage = event => {
     });
     return;
   }
+  if (request.type === 'importSound') {
+    void importSoundFile(request.file, () => cancelled).then(sound => scope.postMessage({ type: 'soundDone', sound }), error => {
+      if (error instanceof SoundStop) scope.postMessage({ type: 'fail', code: error.code, message: error.message });
+      else scope.postMessage({ type: 'fail', code: 'STORAGE_UNAVAILABLE', message: '소리를 넣지 못했어요. 다시 시도해 주세요.' });
+    });
+    return;
+  }
   void (async () => {
     try {
       const facts = await probe(request.file, request.lengthLimit);
@@ -153,7 +164,7 @@ scope.onmessage = event => {
       const media: Media = { id, byteLength: request.file.size, ...facts };
       scope.postMessage({ type: 'done', media, thumbnail: await firstFrame(request.file, facts.width >= facts.height) } as ImportReply);
     } catch (error) {
-      if (error instanceof Stop) scope.postMessage({ type: 'fail', code: error.code, message: error.message });
+      if (error instanceof Stop) scope.postMessage({ type: 'fail', code: error.code, message: error.message, ...(error.audioOnly ? { audioOnly: true } : {}) });
       else scope.postMessage({ type: 'fail', code: 'STORAGE_UNAVAILABLE', message: '영상을 넣지 못했어요. 다시 시도해 주세요.' });
     }
   })();

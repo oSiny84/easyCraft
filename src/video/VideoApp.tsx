@@ -9,6 +9,7 @@ import { createVideoStore } from '../state/videoStore';
 import { acquireSession, VIDEO_LOCKS } from '../storage/locks';
 import { loadBuiltins, type Builtins } from './builtins';
 import { storeVerifiedMedia } from './mediaStore';
+import { storeVerifiedSound } from './soundStore';
 import { openVideoProject } from './videoDatabase';
 import { downloadOriginal, VideoEditor, type VideoSession } from './VideoEditor';
 import { deserializeVideoProject } from './videoFile';
@@ -57,6 +58,11 @@ export function VideoApp({ resumeId, onStart }: { resumeId: string | null; onSta
     if (!result.ok) return result.message;
     for (const [id, blob] of result.media) {
       const stored = await storeVerifiedMedia(id, blob);
+      if (!stored.ok) return stored.message;
+    }
+    // 사용자 소리도 저장소에 넣는다. 이 컴퓨터의 "내 효과음"에는 저절로 넣지 않는다(작품 안에서만 쓴다).
+    for (const [id, blob] of result.sounds) {
+      const stored = await storeVerifiedSound(id, blob);
       if (!stored.ok) return stored.message;
     }
     await show(result.project, '작품 파일을 새 작품으로 열었어요.', false);

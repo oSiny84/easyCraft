@@ -17,10 +17,21 @@ export type CaptionOverlay = OverlayBase & {
 };
 export type MemeKind = 'sticker' | 'clip';
 export type MemeOverlay = OverlayBase & { type: 'meme'; height: number; memeId: string; memeKind: MemeKind; soundOn: boolean };
-// overlays 배열 앞쪽이 뒤에 그려지고 뒤쪽이 앞에 그려진다(자막과 밈을 한 배열에 둔다).
-export type Overlay = CaptionOverlay | MemeOverlay;
+export type SoundVolume = 0.5 | 1;
+// 효과음(소리만 있는 겹침 요소, 2026-12-04). 좌표가 없고 화면에 그리지 않는다. durationMs는 소리 길이와 같아야 하며
+// 작품 끝을 넘을 수 있다(작품 끝에서 잘려 난다, 계약 §3). soundId는 내장 효과음 ID 또는 사용자 소리 ID(64자리 hex, soundManifest에 있어야 한다)다.
+export type SoundOverlay = { id: string; type: 'sound'; startMs: number; durationMs: number; soundId: string; volume: SoundVolume };
+// overlays 배열 앞쪽이 뒤에 그려지고 뒤쪽이 앞에 그려진다(자막·밈·효과음을 한 배열에 둔다. 효과음은 그리지 않는다).
+export type Overlay = CaptionOverlay | MemeOverlay | SoundOverlay;
+// 화면에 그리는 겹침 요소.
+export type VisualOverlay = CaptionOverlay | MemeOverlay;
+export const isVisual = (overlay: Overlay): overlay is VisualOverlay => overlay.type !== 'sound';
 
 export type AudioSettings = { originalVolume: Volume; musicId: string | null; musicVolume: Volume };
+
+// 사용자가 가져온 소리(효과음 2단계, 2026-12-04). 가져올 때 48kHz 16비트 PCM WAV로 다시 만든 바이트의 SHA-256이 id다.
+// 바이트는 문서 밖(OPFS canvacraft-video/sounds/<id>)에 둔다. byteLength = 44 + 표본 수 × channels × 2. 원본 파일명은 남기지 않는다.
+export type UserSound = { id: string; byteLength: number; durationMs: number; channels: 1 | 2 };
 
 export type MediaMime = 'video/mp4' | 'video/quicktime' | 'video/webm';
 // id는 원본 바이트의 조각 해시(storage/mediaHash.ts)다. 실제 바이트는 문서 밖(OPFS)에 둔다.
@@ -30,7 +41,9 @@ export type Media = {
 };
 
 // 되돌리기가 복원하는 내용. revision·updatedAt은 내용과 분리한다.
-export type VideoProjectContent = { title: string; orientation: Orientation; fps: VideoFps; clips: Clip[]; overlays: Overlay[]; audio: AudioSettings; mediaManifest: Media[] };
+// soundManifest: 효과음 요소가 쓰는 사용자 소리. 쓰는 것이 없으면 저장하지 않는다(앞 버전이 열 수 있게). 메모리에서는 undefined 값으로 남을 수 있고
+// 저장·원본 파일로 쓸 때 빠진다(videoDatabase.storedForm, JSON).
+export type VideoProjectContent = { title: string; orientation: Orientation; fps: VideoFps; clips: Clip[]; overlays: Overlay[]; audio: AudioSettings; mediaManifest: Media[]; soundManifest?: UserSound[] };
 export type VideoProject = VideoProjectContent & { schemaVersion: 1; kind: 'video'; id: string; revision: number; createdAt: string; updatedAt: string };
 
 export type VideoProjectSummary = {
@@ -39,7 +52,8 @@ export type VideoProjectSummary = {
 
 // 내장 밈 목록의 항목 중 문서 검사에 필요한 값. 목록 자체는 앱 파일이다(계약 §2, V6에서 public/memes/manifest.json).
 export type MemeInfo = { id: string; kind: MemeKind; width: number; height: number; durationMs: number };
-export type BuiltinCatalog = { meme: (id: string) => MemeInfo | undefined; hasMusic: (id: string) => boolean };
+export type SoundInfo = { durationMs: number };
+export type BuiltinCatalog = { meme: (id: string) => MemeInfo | undefined; hasMusic: (id: string) => boolean; sfx: (id: string) => SoundInfo | undefined };
 
 // 명령 결과가 가리키는 요소. 되돌리기 뒤 UI가 이 요소를 선택하고 재생 막대를 그 시작으로 옮긴다(계약 §4).
 export type VideoFocus = { kind: 'clip' | 'overlay'; id: string } | null;
