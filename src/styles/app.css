@@ -329,6 +329,23 @@ body.dragging-element, body.dragging-element * { cursor: grabbing !important; us
 /* 만화 편집기(만화 계약 §6·§8·§9) */
 .start-tile.tile-comic { background: linear-gradient(135deg, #3b82f6, #1d4ed8); }
 .start-tile.tile-comic:hover:not(:disabled) { background: linear-gradient(135deg, #2563eb, #1e40af); }
+
+/* FatherCraft(src/father): 아빠용 도구 모음. 상단 바의 작은 링크, 도구 카드(색은 tools.ts), 도구 화면 */
+.craft-link { min-height: 36px; padding: 0 12px; font-size: 14px; font-weight: 700; opacity: .85; }
+.craft-link:hover:not(:disabled) { opacity: 1; }
+.start-tile.father-tile { background: linear-gradient(135deg, var(--tile-from), var(--tile-to)); }
+.start-tile.father-tile:hover:not(:disabled) { background: linear-gradient(135deg, var(--tile-from), var(--tile-to)); filter: brightness(.88); }
+.father-tool { max-width: 480px; margin: 0 auto; }
+.father-back { margin-top: 8px; color: var(--muted); }
+.father-form { display: flex; flex-direction: column; gap: 16px; padding: 24px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.father-field { display: flex; flex-direction: column; gap: 6px; font-weight: 700; }
+.father-field input { height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 18px; }
+.father-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; cursor: pointer; }
+.father-check input { width: 20px; height: 20px; accent-color: #1e293b; }
+.father-result { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; border-radius: 10px; background: #f1f5f9; }
+.father-result span, .father-result small { font-size: 13px; color: var(--muted); }
+.father-result output { font-size: 48px; font-weight: 700; letter-spacing: 6px; font-variant-numeric: tabular-nums; }
+.father-result output.empty { font-size: 18px; letter-spacing: 0; }
 .kind-badge.kind-comic { background: #dbeafe; color: #1d4ed8; }
 .comic-home .guide-card svg { color: #1d4ed8; }
 .comic-editor { display: contents; }
@@ -344,3 +361,20 @@ body.dragging-element, body.dragging-element * { cursor: grabbing !important; us
 .comic-reader .on-dark { min-height: 36px; padding: 0 12px; border-radius: 8px; color: #fff; }
 .comic-reader .on-dark:hover:not(:disabled) { background: #fff2; }
 .comic-reader .on-dark:disabled { opacity: .4; }
+
+/* 영상 밈 패널의 내 밈(2026-12-04, docs/VIDEO_USER_MEME_REVIEW.md) */
+.mine-actions { display: flex; gap: 8px; margin-bottom: 8px; }
+.mine-actions button { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+.mine-search { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.mine-search .panel-search { width: 100%; }
+.mine-search button { width: 100%; }
+.mine-item { position: relative; }
+.mine-remove { position: absolute; top: 2px; right: 2px; width: 26px; min-width: 26px; height: 26px; min-height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: #fff; font-size: 16px; line-height: 1; }
+.mine-remove:hover:not(:disabled) { border-color: #c92a2a; color: #c92a2a; }
+.meme-thumb-empty { display: block; width: 100%; aspect-ratio: 1; }
+.panel-body h3 + .mine-actions { margin-top: 2px; }
+
+/* 시작 화면 버전 표시(2026-12-04)와 밈 패널의 빈 검색어 안내 */
+.home .app-version { margin-left: 8px; font-size: 13px; font-weight: 600; opacity: .8; }
+.panel-search.needs-words { border-color: #c92a2a; box-shadow: 0 0 0 2px #ffe3e3; }
+.mine-search-hint { margin: -2px 0 0; font-size: 13px; font-weight: 700; color: #c92a2a; }

@@ -1,10 +1,10 @@
 // "내 효과음" 보관함(효과음 2단계, 영상 계약 §6). 이 컴퓨터에서 가져온 소리 목록이며 작품과 따로 남아 다른 작품에서도 쓴다.
-// 새 IndexedDB canvacraft-video-library 버전 1. canvacraft-video 데이터베이스의 버전은 올리지 않는다(올리면 앞 버전이 영상 편집기를 열지 못한다).
-// 저장 칸 memes는 사용자 밈 넣기(docs/VIDEO_USER_MEME_REVIEW.md)를 위해 미리 만들어 둔 빈 칸이다. 나중에 칸을 더하려고 버전을 올리지 않게 하기 위해서다.
+// 새 IndexedDB canvacraft-video-sounds 버전 1(저장 칸 sounds). canvacraft-video 데이터베이스의 버전은 올리지 않는다(올리면 앞 버전이 영상 편집기를 열지 못한다).
+// 내 밈 보관함은 따로 canvacraft-video-memes에 있다(memeLibrary.ts).
 // 원본 파일명은 저장하지 않는다. 이름은 "내 소리 n"이고 n은 넣은 순서로 정해져 지운 뒤에도 바뀌지 않는다.
 import type { UserSound } from '../domain/videoTypes';
 
-const DB_NAME = 'canvacraft-video-library', VERSION = 1;
+const DB_NAME = 'canvacraft-video-sounds', VERSION = 1;
 export type LibrarySound = UserSound & { name: string; number: number; addedAt: string };
 
 function request<T>(req: IDBRequest<T>) {
@@ -17,10 +17,7 @@ function done(tx: IDBTransaction) {
 export function openLibrary() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open(DB_NAME, VERSION);
-    open.onupgradeneeded = () => {
-      open.result.createObjectStore('sounds', { keyPath: 'id' });
-      open.result.createObjectStore('memes', { keyPath: 'id' });
-    };
+    open.onupgradeneeded = () => { open.result.createObjectStore('sounds', { keyPath: 'id' }); };
     open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error);
   });
 }

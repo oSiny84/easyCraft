@@ -1,10 +1,22 @@
 // 미리보기의 밈 그림(영상 계약 §8). 스티커(애니메이션 WebP)는 ImageDecoder로 §3의 프레임만 그때그때 풀고 지금 프레임 하나만 쥔다.
 // 밈 영상은 보이는 것마다 숨긴 <video> 하나를 §3의 m 시각에 맞춘다(재생 중이면 시계와 150ms 넘게 어긋날 때만 다시 맞춘다).
 // 그리기 함수는 동기라서, 아직 풀지 못한 프레임은 직전 프레임을 돌려주고 다 풀리면 onReady로 다시 그리게 한다.
+// 밈은 내장 파일이든 사용자 밈(OPFS memes/)이든 MemeSource 하나로 받는다(2026-12-04). 사용자 밈은 멈춘 WebP 한 장이다.
 import { frameAtOrBefore, memeTime } from '../domain/timeline';
-import type { MemeOverlay } from '../domain/videoTypes';
+import type { MemeKind, MemeOverlay, UserMeme } from '../domain/videoTypes';
 import { builtinBlob, type MemeItem } from './builtins';
+import { readUserMeme } from './mediaStore';
 
+// load는 바이트를 돌려준다. 내장 밈은 해시를 확인한 파일, 사용자 밈은 저장소의 파일이다. 없으면 null.
+export type MemeSource = { id: string; kind: MemeKind; durationMs: number; mime: string; load: () => Promise<Blob | null> };
+
+// 미리보기와 내보내기가 같은 목록을 쓴다(docs/VIDEO_USER_MEME_REVIEW.md 조건 07). 내장 밈을 먼저 찾는다.
+export function memeSources(builtin: readonly MemeItem[], user: readonly UserMeme[]): MemeSource[] {
+  return [
+    ...builtin.map(item => ({ id: item.id, kind: item.kind, durationMs: item.durationMs, mime: item.kind === 'sticker' ? 'image/webp' : 'video/webm', load: () => builtinBlob('memes', item) })),
+    ...user.map(meme => ({ id: meme.id, kind: meme.kind, durationMs: meme.durationMs, mime: meme.mime, load: () => readUserMeme(meme.id).then(file => file ?? null) })),
+  ];
+}
 type Sticker = { decoder: ImageDecoder; timestampsMs: number[]; current: { index: number; image: VideoFrame } | null; pending: number | null };
 const DRIFT_MS = 150;
 
@@ -13,7 +25,7 @@ export class MemePreview {
   private ready = new Map<string, Sticker>();
   private clips = new Map<string, { video: HTMLVideoElement; url: string }>();
   private holder = document.createElement('div');
-  private items = new Map<string, MemeItem>();
+  private items = new Map<string, MemeSource>();
   private destroyed = false;
 
   constructor(private onReady: () => void) {
@@ -22,15 +34,15 @@ export class MemePreview {
     document.body.append(this.holder);
   }
 
-  setItems(items: readonly MemeItem[]) { this.items = new Map(items.map(item => [item.id, item])); }
+  setItems(items: readonly MemeSource[]) { this.items = new Map(items.map(item => [item.id, item])); }
 
-  private sticker(item: MemeItem) {
+  private sticker(item: MemeSource) {
     let pending = this.stickers.get(item.id);
     if (!pending) {
       pending = (async () => {
-        const blob = await builtinBlob('memes', item);
+        const blob = await item.load();
         if (!blob || this.destroyed) return null;
-        const decoder = new ImageDecoder({ data: blob.stream(), type: 'image/webp' });
+        const decoder = new ImageDecoder({ data: blob.stream(), type: item.mime });
         await decoder.tracks.ready; await decoder.completed;
         const count = decoder.tracks.selectedTrack!.frameCount;
         // 프레임 시각은 ImageDecoder가 주는 값(마이크로초)을 쓴다. fps로 계산하지 않는다(계약 §3).
@@ -46,7 +58,7 @@ export class MemePreview {
     return this.ready.get(item.id) ?? null;
   }
 
-  private clip(overlay: MemeOverlay, item: MemeItem) {
+  private clip(overlay: MemeOverlay, item: MemeSource) {
     let entry = this.clips.get(overlay.id);
     if (!entry) {
       const video = document.createElement('video');
@@ -55,7 +67,7 @@ export class MemePreview {
       entry = { video, url: '' };
       this.clips.set(overlay.id, entry);
       const created = entry;
-      void builtinBlob('memes', item).then(blob => {
+      void item.load().then(blob => {
         if (!blob || this.destroyed) return;
         created.url = URL.createObjectURL(blob); created.video.src = created.url;
         created.video.addEventListener('loadeddata', () => this.onReady(), { once: true });

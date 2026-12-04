@@ -473,6 +473,47 @@ test('효과음 찾기: 배포본에서 새 탭으로 검색 사이트를 열어
   expect(seen.errors).toEqual([]); expect(seen.csp).toEqual([]); expect(seen.external).toEqual([]); expect(seen.failed).toEqual([]);
 });
 
+// 사용자 밈(2026-12-04, docs/VIDEO_USER_MEME_REVIEW.md 조건 10): 배포본 CSP에서 붙여넣은 그림이 내 밈과 화면에 들어가고 MP4로 나오며,
+// 인터넷에서 찾기는 검색 주소를 새 탭으로 열 뿐 앱 페이지는 밖으로 요청하지 않는다. 검색 사이트 요청은 막는다.
+test('내 밈: 배포본에서 붙여넣은 그림을 넣어 MP4로 만들고, 인터넷에서 찾기는 새 탭만 연다', async ({ page, context }) => {
+  const seen = watch(page);
+  const searched: string[] = [];
+  await context.route('https://www.google.com/**', route => { searched.push(route.request().url()); return route.abort(); });
+  await page.goto('./');
+  await page.getByRole('button', { name: '영상 만들기' }).click();
+  await page.getByRole('button', { name: '새 작품' }).click();
+  await page.getByRole('dialog', { name: '새 영상 고르기' }).getByRole('button', { name: '가로 영상' }).click();
+  await page.getByTestId('import-video').setInputFiles({ name: 'a.webm', mimeType: 'video/webm', buffer: await fs.readFile(path.join('tests/fixtures/video', 'a.webm')) });
+  await expect(status(page)).toContainText('영상을 넣었어요', { timeout: 20000 });
+  await rail(page, '밈').click();
+  // 캔버스로 만든 그림을 Ctrl+V처럼 붙여넣는다.
+  await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(400, 300); const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#00ff00'; ctx.fillRect(0, 0, 400, 300);
+    const data = new DataTransfer(); data.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'image.png', { type: 'image/png' }));
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(status(page)).toHaveText('내 밈을 화면에 놓았어요.');
+  await expect(page.getByRole('list', { name: '내 밈 목록' }).getByRole('listitem')).toHaveCount(1);
+  await saved(page);
+
+  await page.getByRole('searchbox', { name: '인터넷 검색어' }).fill('고양이');
+  await page.getByRole('button', { name: '인터넷에서 찾기' }).click();
+  const opening = context.waitForEvent('page');
+  await page.getByRole('dialog', { name: '인터넷 검색 안내' }).getByRole('button', { name: '검색 사이트 열기' }).click();
+  const tab = await opening;
+  await expect.poll(() => searched.length).toBe(1);
+  expect(new URL(searched[0]).searchParams.get('q')).toBe('고양이');
+  await tab.close();
+
+  const waiting = page.waitForEvent('download', { timeout: 60000 });
+  await page.getByRole('button', { name: '내보내기' }).click();
+  const file = path.join(OUT, 'video-user-meme.mp4'); await (await waiting).saveAs(file);
+  expect((await fs.readFile(file)).subarray(4, 8).toString('latin1')).toBe('ftyp');
+  await expect(page.getByRole('dialog', { name: '내보내기 결과' }).getByTestId('user-meme-notice')).toBeVisible();
+  expect(seen.errors).toEqual([]); expect(seen.csp).toEqual([]); expect(seen.external).toEqual([]); expect(seen.failed).toEqual([]);
+});
+
 // 애니메이션: 배포본(CSP·하위 경로·나눠 받는 편집기와 Worker 파일·내장 음악)에서 그리고, 다음 장을 만들고, 재생하고, MP4로 내보낸다.
 test('애니메이션 만들기: 배포본에서 장을 만들어 재생하고 음악을 넣어 MP4로 내려받으며, 새로고침해도 돌아온다', async ({ page }) => {
   const seen = watch(page);

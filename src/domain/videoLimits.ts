@@ -12,8 +12,11 @@ export const VIDEO_LIMITS = {
   captionWidthMin: 16, memeWidthMin: 32, memeHeightMin: 32, memeAspectTolerance: 0.001,
   concurrentClips: 2, concurrentStickers: 4,
   undoEntries: 500, undoBytes: 32 * MiB,
-  // 원본 ZIP 항목: manifest·project + 영상 20 + 사용자 소리 30(2026-12-04에 22에서 올렸다. 사용자 밈을 넣을 때 그 수만큼 더 올린다).
-  zipEntries: 52, zipJsonBytes: 10 * MiB,
+  // 원본 파일 항목: manifest.json, project.json, 영상 20개, 사용자 밈 50개, 사용자 소리 30개.
+  zipEntries: 102, zipJsonBytes: 10 * MiB,
+  // 사용자 밈(2026-12-04). 저장하는 그림은 긴 변 1280 이하 WebP다. 받는 원본은 각 변 8192, 3,600만 화소, 30MiB 이하, 가로세로 비율 8:1 이내.
+  userMemes: 50, userMemeSideMax: 1280, userMemeBytesMax: 8 * MiB,
+  userMemeInputBytesMax: 30 * MiB, userMemeInputSideMax: 8192, userMemeInputPixelsMax: 36_000_000, userMemeAspectMax: 8,
   // 사용자 소리(효과음 2단계): 작품당 종류 수, 길이(가져올 때 원본 길이로 거르고, 앞뒤 무음을 자른 뒤 저장 길이), 가져올 파일 크기.
   userSounds: 30, userSoundMinMs: 100, userSoundMaxMs: 15_000, userSoundFileBytes: 20 * MiB,
   // 원본 파일 임시 상한(계약 §6). ZIP64 대용량 시험을 마치면 없앤다.

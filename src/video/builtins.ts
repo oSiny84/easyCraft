@@ -15,7 +15,8 @@ const int = (value: unknown, min: number, max: number) => Number.isInteger(value
 
 // 계약 §5 내장 파일 상한. 어기는 항목은 목록에서 뺀다(문서가 그 ID를 쓰면 ASSET_MISSING으로 열리지 않는다).
 export function checkMemeItem(item: MemeItem, sfx: ReadonlySet<string>): boolean {
-  if (!item || !ID.test(item.id) || !HASH.test(item.sha256) || typeof item.file !== 'string' || !FILE.test(item.file) || typeof item.label !== 'string') return false;
+  // 64자리 hex는 사용자 밈 ID(바이트 해시)다. 내장 밈이 그 모양이면 서로 가릴 수 있어 받지 않는다.
+  if (!item || !ID.test(item.id) || HASH.test(item.id) || !HASH.test(item.sha256) || typeof item.file !== 'string' || !FILE.test(item.file) || typeof item.label !== 'string') return false;
   if (!CATEGORIES.includes(item.category) || !Array.isArray(item.tags) || typeof item.hasSound !== 'boolean') return false;
   if (item.soundId !== null && !sfx.has(item.soundId)) return false;
   const kind: MemeKind = item.kind;

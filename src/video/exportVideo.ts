@@ -6,6 +6,7 @@ import { fontCss } from '../rendering/text/fonts';
 import { builtinBlob, type Builtins } from './builtins';
 import { renderCaption } from './captionImage';
 import type { ExportDone, ExportMeme, ExportRequest, ExportSound } from './exportJob';
+import { memeSources } from './memePreview';
 import { directory } from './mediaStore';
 import { readSound } from './soundStore';
 import type { ImportReply } from './mediaWorker';
@@ -25,13 +26,15 @@ export async function exportVideo(project: VideoProject, builtins: Builtins | nu
     const picture = renderCaption(caption, EXPORT_SCALE);
     images.push({ id: caption.id, image: await createImageBitmap(picture.image as HTMLCanvasElement), left: picture.left, top: picture.top, width: picture.width, height: picture.height });
   }
-  // 내장 밈·소리: 해시를 확인한 파일만 넘긴다.
+  // 밈: 내장 밈은 해시를 확인한 파일, 사용자 밈은 저장소의 파일을 넘긴다(미리보기와 같은 목록, memeSources). 효과음은 내장 밈에만 있다.
   const memes: ExportMeme[] = [];
+  const sources = new Map(memeSources(builtins?.memes ?? [], project.memeManifest ?? []).map(source => [source.id, source]));
   for (const memeId of new Set(project.overlays.flatMap(overlay => overlay.type === 'meme' ? [overlay.memeId] : []))) {
+    const source = sources.get(memeId);
+    const blob = source && await source.load();
+    if (!source || !blob) { images.forEach(caption => caption.image.close()); return fail('ASSET_MISSING', '밈 자료를 불러오지 못했어요. 다시 시도해 주세요.'); }
     const item = builtins?.memes.find(entry => entry.id === memeId);
-    const blob = item && await builtinBlob('memes', item);
-    if (!item || !blob) { images.forEach(caption => caption.image.close()); return fail('ASSET_MISSING', '밈 자료를 불러오지 못했어요. 다시 시도해 주세요.'); }
-    memes.push({ id: item.id, kind: item.kind, durationMs: item.durationMs, blob, soundId: item.soundId });
+    memes.push({ id: source.id, kind: source.kind, durationMs: source.durationMs, mime: source.mime, blob, soundId: item?.soundId ?? null });
   }
   // 효과음: 효과음 요소와 소리 켠 밈이 쓰는 소리만, 소리 ID마다 한 번.
   const soundIds = new Set<string>();

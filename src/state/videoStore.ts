@@ -8,8 +8,8 @@ import { createHistoryStore, type HistoryResult } from './history';
 
 export type VideoDispatchResult = { ok: true; revision: number; focus: VideoFocus; changed: boolean; adjustedOverlays?: number } | Failure;
 
-// soundManifest는 값이 없어도 자리를 둔다. 기록이 내용을 작품에 펼쳐 합치므로(history.ts), 자리가 없으면 지운 목록이 남는다.
-export const videoContentOf = ({ title, orientation, fps, clips, overlays, audio, mediaManifest, soundManifest }: VideoProjectContent): VideoProjectContent => ({ title, orientation, fps, clips, overlays, audio, mediaManifest, soundManifest });
+// memeManifest·soundManifest는 없을 때도 키를 undefined로 남긴다. 공통 틀이 내용을 작품 위에 펼치므로, 키가 없으면 되돌린 뒤에도 예전 목록이 남는다.
+export const videoContentOf = ({ title, orientation, fps, clips, overlays, audio, mediaManifest, memeManifest, soundManifest }: VideoProjectContent): VideoProjectContent => ({ title, orientation, fps, clips, overlays, audio, mediaManifest, memeManifest, soundManifest });
 
 // 조각당 64바이트, 겹침 요소당 128바이트 + 글자 수 × 2, Media당 160바이트(계약 §4). 공유된 부분은 한 번만 센다.
 export function estimateVideoBytes(contents: readonly VideoProjectContent[]) {
@@ -23,6 +23,7 @@ export function estimateVideoBytes(contents: readonly VideoProjectContent[]) {
     array(content.clips, () => 64);
     array(content.overlays, (overlay: VideoProjectContent['overlays'][number]) => 128 + (overlay.type === 'caption' ? overlay.text.length * 2 : 0));
     array(content.mediaManifest, () => 160);
+    if (content.memeManifest) array(content.memeManifest, () => 120);
     if (content.soundManifest) array(content.soundManifest, () => 96);
   }
   return bytes;

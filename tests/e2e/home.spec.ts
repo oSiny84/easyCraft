@@ -365,3 +365,10 @@ test('파일을 연 직후에는 저장을 마치기 전까지 저장됨으로 �
   // 저장됨이 보이는 때에는 저장소에 이미 있다.
   expect((await database(page)).projects.map((row: any) => row.title)).toEqual(['표시 시험']);
 });
+
+// 시작 화면 버전 표시(2026-12-04 사용자 요청: 업데이트됐는지 알 수 없다). package.json의 version을 빌드할 때 넣는다.
+test('시작 화면에 easyCraft 버전이 보이고 package.json의 버전과 같다', async ({ page }) => {
+  const { version } = JSON.parse(await fs.readFile('package.json', 'utf8'));
+  await page.goto('/');
+  await expect(page.getByTestId('app-version')).toHaveText(`v${version}`);
+});

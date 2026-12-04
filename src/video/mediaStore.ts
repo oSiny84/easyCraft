@@ -1,15 +1,17 @@
 // 영상 바이트 저장소(영상 계약 §6, V2 결정): OPFS canvacraft-video/media/<id>. 문서에는 해시만 둔다.
+// 사용자 밈 바이트(2026-12-04)는 canvacraft-video/memes/<id>에 따로 둔다. v0.0.8 이하의 정리 코드는 media/와 tmp/만 지우므로
+// 앞 버전을 켜도 밈 파일이 지워지지 않는다(docs/VIDEO_USER_MEME_REVIEW.md 조건 02).
 // 가져올 때 임시 이름으로 복사하면서 조각 해시를 계산하고, id가 정해지면 media/<id>로 옮긴다. 파일을 메모리 Blob으로 만들지 않는다.
 // V3에서는 메인 스레드의 createWritable로 쓴다. V4에서 Worker(createSyncAccessHandle)로 옮긴다.
 import { fail, type Failure } from '../domain/types';
 import { createMediaHasher, HASH_CHUNK_BYTES } from '../storage/mediaHash';
 
-// sounds: 사용자 소리(효과음 2단계, soundStore.ts). v0.0.8 이하의 정리 코드는 media·tmp만 보므로 이 폴더를 지우지 않는다.
-const ROOT = 'canvacraft-video', MEDIA = 'media', TEMP = 'tmp', SOUNDS = 'sounds';
+// sounds: 사용자 소리(효과음 2단계, soundStore.ts). v0.0.8 이하의 정리 코드는 media·tmp만 보므로 이 폴더도 지우지 않는다.
+const ROOT = 'canvacraft-video', MEDIA = 'media', TEMP = 'tmp', MEMES = 'memes', SOUNDS = 'sounds';
 const ID = /^[0-9a-f]{64}$/;
 
 // 영상 작업 Worker(mediaWorker.ts)도 같은 폴더를 쓴다.
-export async function directory(name: typeof MEDIA | typeof TEMP | typeof SOUNDS) {
+export async function directory(name: typeof MEDIA | typeof TEMP | typeof MEMES | typeof SOUNDS) {
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(ROOT, { create: true });
   return root.getDirectoryHandle(name, { create: true });
 }
@@ -78,9 +80,18 @@ export async function storeMedia(source: Blob, signal?: AbortSignal): Promise<St
 }
 
 // 이미 해시를 확인한 바이트(원본 파일에서 꺼낸 항목)를 그 id로 저장한다.
-export async function storeVerifiedMedia(id: string, source: Blob, signal?: AbortSignal): Promise<{ ok: true } | Failure> {
-  if (!ID.test(id)) return fail('ASSET_INVALID', '영상 자료 ID가 올바르지 않아요.');
-  const media = await directory(MEDIA).catch(() => null);
+export function storeVerifiedMedia(id: string, source: Blob, signal?: AbortSignal): Promise<{ ok: true } | Failure> {
+  return storeVerified(MEDIA, id, source, signal);
+}
+// 사용자 밈 바이트(WebP로 다시 만든 그림 또는 원본 파일에서 해시를 확인한 항목)를 그 id로 저장한다.
+export function storeUserMeme(id: string, source: Blob): Promise<{ ok: true } | Failure> {
+  return storeVerified(MEMES, id, source);
+}
+
+// 임시 파일에 다 쓴 뒤 옮긴다. 도중에 멈춰도 반쯤 쓴 파일이 그 id로 남지 않는다.
+async function storeVerified(folder: typeof MEDIA | typeof MEMES, id: string, source: Blob, signal?: AbortSignal): Promise<{ ok: true } | Failure> {
+  if (!ID.test(id)) return fail('ASSET_INVALID', '자료 ID가 올바르지 않아요.');
+  const media = await directory(folder).catch(() => null);
   if (!media) return fail('STORAGE_UNAVAILABLE', '이 컴퓨터에 영상을 저장하지 못했어요.');
   const existing = await media.getFileHandle(id).catch(() => null);
   if (existing && (await existing.getFile()).size === source.size) return { ok: true };
@@ -112,9 +123,13 @@ export async function readMedia(id: string): Promise<File | undefined> {
   if (!ID.test(id)) return undefined;
   try { return await (await (await directory(MEDIA)).getFileHandle(id)).getFile(); } catch { return undefined; }
 }
+export async function readUserMeme(id: string): Promise<File | undefined> {
+  if (!ID.test(id)) return undefined;
+  try { return await (await (await directory(MEMES)).getFileHandle(id)).getFile(); } catch { return undefined; }
+}
 
-export async function listMediaIds(): Promise<string[]> {
-  const media = await directory(MEDIA); const ids: string[] = [];
+export async function listMediaIds(folder: typeof MEDIA | typeof MEMES = MEDIA): Promise<string[]> {
+  const media = await directory(folder); const ids: string[] = [];
   for await (const [name] of (media as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) ids.push(name);
   return ids;
 }
@@ -127,5 +142,12 @@ export async function removeMediaExcept(used: ReadonlySet<string>): Promise<numb
   const names: string[] = [];
   for await (const [name] of (temp as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) names.push(name);
   for (const name of names) await temp.removeEntry(name).catch(() => undefined);
+  return removed;
+}
+
+// 어느 작품도, 이 컴퓨터의 내 밈 보관함도 쓰지 않는 밈 바이트를 지운다. 배타 영상 catalog 잠금 안에서만 부른다.
+export async function removeUserMemesExcept(used: ReadonlySet<string>): Promise<number> {
+  const memes = await directory(MEMES); let removed = 0;
+  for (const id of await listMediaIds(MEMES)) if (!used.has(id)) { await memes.removeEntry(id); removed++; }
   return removed;
 }
