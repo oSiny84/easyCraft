@@ -29,8 +29,15 @@ export type Media = {
   fps: number; hasAudio: boolean; videoCodec: string; audioCodec: string | null;
 };
 
+// 사용자가 넣은 밈(2026-12-04, 영상 계약 §2 memeManifest). id는 저장한 바이트의 SHA-256(64자리 hex)이고 바이트는 문서 밖(OPFS memes/)에 둔다.
+// 1단계는 멈춘 그림만 받으며 항상 WebP로 다시 만들어 저장한다(kind 'sticker', durationMs 0). 움직이는 그림은 2단계에서 넓힌다.
+export type UserMemeMime = 'image/webp';
+export type UserMeme = { id: string; kind: 'sticker'; mime: UserMemeMime; byteLength: number; width: number; height: number; durationMs: number };
+
 // 되돌리기가 복원하는 내용. revision·updatedAt은 내용과 분리한다.
-export type VideoProjectContent = { title: string; orientation: Orientation; fps: VideoFps; clips: Clip[]; overlays: Overlay[]; audio: AudioSettings; mediaManifest: Media[] };
+// memeManifest: 자막·밈이 쓰는 사용자 밈 목록. 하나도 없으면 값이 undefined이고 저장할 때 필드를 빼서 앞 버전도 이 작품을 연다.
+// 키를 없애지 않고 undefined로 두는 이유: 공통 틀(history.ts)이 내용을 작품 위에 펼쳐 덮으므로, 키가 없으면 예전 목록이 남는다.
+export type VideoProjectContent = { title: string; orientation: Orientation; fps: VideoFps; clips: Clip[]; overlays: Overlay[]; audio: AudioSettings; mediaManifest: Media[]; memeManifest?: UserMeme[] };
 export type VideoProject = VideoProjectContent & { schemaVersion: 1; kind: 'video'; id: string; revision: number; createdAt: string; updatedAt: string };
 
 export type VideoProjectSummary = {

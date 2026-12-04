@@ -4,9 +4,9 @@ import { codePoints, isBlankText, normalizeColor, normalizeText } from '../domai
 import { fail, type Failure, type TextAlign } from '../domain/types';
 import { clipLength, clipStarts, locate, memeLimit, normalizeFps, totalMs, workOffset } from '../domain/timeline';
 import { CANVAS, CLIP_SPEEDS, VIDEO_LIMITS } from '../domain/videoLimits';
-import { checkMedia, checkVideoContent, overlayBounds } from '../domain/videoValidate';
+import { checkMedia, checkUserMeme, checkVideoContent, overlayBounds } from '../domain/videoValidate';
 import { DEFAULT_LENGTH_LIMIT_MS, growsPast, limitsFor, tooBigMedia, tooBigTotal, tooLongMedia, tooLongWork, type LengthLimit } from '../domain/videoLength';
-import type { AudioSettings, Backdrop, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeKind, MemeOverlay, Overlay, VideoFocus, VideoProjectContent } from '../domain/videoTypes';
+import type { AudioSettings, Backdrop, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeKind, MemeOverlay, Overlay, UserMeme, VideoFocus, VideoProjectContent } from '../domain/videoTypes';
 
 type CaptionStyle = { fontId: string; fontSize: number; bold: boolean; color: string; align: TextAlign; lineHeight: number; backdrop: Backdrop };
 
@@ -22,7 +22,8 @@ export type VideoCommand =
   | { type: 'setClipSpeed'; clipId: string; speed: ClipSpeed }
   | ({ type: 'addCaption'; text: string; x: number; y: number; width: number; startMs: number; durationMs: number } & CaptionStyle)
   | ({ type: 'updateCaption'; overlayId: string; text?: string; width?: number } & Partial<CaptionStyle>)
-  | { type: 'addMeme'; memeId: string; memeKind: MemeKind; x: number; y: number; width: number; height: number; startMs: number; durationMs: number; soundOn: boolean }
+  // 사용자 밈은 userMeme을 함께 넘겨 같은 명령에서 등록한다(addClip의 media와 같다). 바이트는 이미 저장소(OPFS memes/)에 있어야 한다.
+  | { type: 'addMeme'; memeId: string; memeKind: MemeKind; x: number; y: number; width: number; height: number; startMs: number; durationMs: number; soundOn: boolean; userMeme?: UserMeme }
   | { type: 'setOverlayTime'; overlayId: string; startMs: number; durationMs: number }
   | { type: 'moveOverlay'; overlayId: string; x: number; y: number }
   | { type: 'resizeOverlay'; overlayId: string; x: number; y: number; width: number; fontSize?: number; height?: number }
@@ -46,8 +47,19 @@ const overlayFocus = (id: string): VideoFocus => ({ kind: 'overlay', id });
 function validIndex(index: unknown, length: number) { return Number.isInteger(index) && (index as number) >= 0 && (index as number) < length; }
 function move<T>(items: readonly T[], from: number, to: number): T[] { const next = [...items]; const [item] = next.splice(from, 1); next.splice(to, 0, item); return next; }
 
+// 자막·밈이 더는 쓰지 않는 사용자 밈을 목록에서 뺀다. 다 빠지면 undefined로 둔다(저장할 때 필드가 빠져 앞 버전도 연다).
+// 밈을 지우는 길(지우기, 조각을 지워 밈이 사라짐, 자막 비우기 등)이 모두 finish를 지나므로 여기 한 곳에서 정리한다.
+function pruneUserMemes(content: VideoProjectContent): VideoProjectContent {
+  if (!content.memeManifest) return content;
+  const used = new Set(content.overlays.flatMap(overlay => overlay.type === 'meme' ? [overlay.memeId] : []));
+  const kept = content.memeManifest.filter(meme => used.has(meme.id));
+  if (kept.length === content.memeManifest.length) return content;
+  return { ...content, memeManifest: kept.length ? kept : undefined };
+}
+
 // 결과 전체를 검사해 통과할 때만 바뀐 문서를 돌려준다.
-function finish(content: VideoProjectContent, focus: VideoFocus, catalog: BuiltinCatalog, adjustedOverlays?: number): VideoApplied | Failure {
+function finish(changed: VideoProjectContent, focus: VideoFocus, catalog: BuiltinCatalog, adjustedOverlays?: number): VideoApplied | Failure {
+  const content = pruneUserMemes(changed);
   const problem = checkVideoContent(content, catalog);
   if (problem) return problem;
   return adjustedOverlays ? { ok: true, content, focus, changed: true, adjustedOverlays } : { ok: true, content, focus, changed: true };
@@ -221,9 +233,20 @@ export function applyVideoCommand(content: VideoProjectContent, command: VideoCo
     case 'addMeme': {
       if (!content.clips.length) return invalid('영상을 먼저 넣어 주세요.');
       if (content.overlays.length + 1 > VIDEO_LIMITS.overlays) return fail('LIMIT_EXCEEDED', '자막·밈을 더 넣을 수 없어요.');
+      let memeManifest = content.memeManifest;
+      if (command.userMeme !== undefined) {
+        const problem = checkUserMeme(command.userMeme);
+        if (problem) return problem;
+        if (command.userMeme.id !== command.memeId) return invalid('밈 자료가 맞지 않아요.');
+        // 같은 그림(같은 해시)은 이미 등록한 항목을 쓴다.
+        if (!memeManifest?.some(item => item.id === command.memeId)) {
+          memeManifest = [...(memeManifest ?? []), command.userMeme];
+          if (memeManifest.length > VIDEO_LIMITS.userMemes) return fail('LIMIT_EXCEEDED', `한 작품에는 내 밈을 ${VIDEO_LIMITS.userMemes}가지까지 넣을 수 있어요.`);
+        }
+      }
       const overlay: MemeOverlay = { id: context.newId(), type: 'meme', startMs: command.startMs, durationMs: command.durationMs, x: command.x, y: command.y, width: command.width, height: command.height,
         memeId: command.memeId, memeKind: command.memeKind, soundOn: command.soundOn };
-      return finish({ ...content, overlays: [...content.overlays, overlay] }, overlayFocus(overlay.id), catalog);
+      return finish({ ...content, overlays: [...content.overlays, overlay], ...(memeManifest === content.memeManifest ? {} : { memeManifest }) }, overlayFocus(overlay.id), catalog);
     }
     case 'setOverlayTime': {
       const overlay = findOverlay(command.overlayId);

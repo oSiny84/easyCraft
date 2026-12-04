@@ -5,7 +5,9 @@ import { fail, type Failure } from '../domain/types';
 import { totalMs } from '../domain/timeline';
 import type { BuiltinCatalog, Media, VideoProject, VideoProjectSummary } from '../domain/videoTypes';
 import { validateVideoProject } from '../domain/videoValidate';
-import { readMedia, removeMediaExcept } from './mediaStore';
+import { storedVideoProject } from '../domain/videoProject';
+import { libraryIds } from './memeLibrary';
+import { readMedia, readUserMeme, removeMediaExcept, removeUserMemesExcept } from './mediaStore';
 
 const DB_NAME = 'canvacraft-video', VERSION = 1;
 
@@ -48,13 +50,19 @@ export async function saveVideoProject(project: VideoProject, extras: { thumbnai
       const file = await readMedia(media.id);
       if (!file || file.size !== media.byteLength) return fail('ASSET_MISSING', '영상 자료를 찾을 수 없어 저장하지 못했어요.');
     }
+    // 사용자 밈도 같다(목록의 항목은 모두 자막·밈이 쓴다).
+    for (const meme of project.memeManifest ?? []) {
+      const file = await readUserMeme(meme.id);
+      if (!file || file.size !== meme.byteLength) return fail('ASSET_MISSING', '밈 자료를 찾을 수 없어 저장하지 못했어요.');
+    }
     db = await openVideoDatabase();
     const tx = db.transaction(['projects', 'summaries', 'media'], 'readwrite');
     const finished = done(tx);
     const existing = await request<VideoProject | undefined>(tx.objectStore('projects').get(project.id));
     if (existing && existing.revision > project.revision) { tx.abort(); await finished.catch(() => undefined); return fail('REVISION_CONFLICT', '더 새로운 저장본이 있어요.'); }
     const previous = await request<VideoProjectSummary | undefined>(tx.objectStore('summaries').get(project.id));
-    tx.objectStore('projects').put(project);
+    // 사용자 밈이 없으면 memeManifest 키를 빼고 저장한다. 그래야 v0.0.8 이하도 이 작품을 연다.
+    tx.objectStore('projects').put(storedVideoProject(project));
     for (const media of project.mediaManifest) tx.objectStore('media').put(media);
     // 미리보기가 준비되지 않으면 예전 이미지와 그 revision을 유지한다.
     const summary: VideoProjectSummary = { projectId: project.id, kind: 'video', title: project.title, updatedAt: project.updatedAt, revision: project.revision, durationMs: totalMs(project.clips),
@@ -94,24 +102,34 @@ export async function openVideoProject(projectId: string, catalog: BuiltinCatalo
       if (file && file.size === media.byteLength) { present.push(media); continue; }
       if (used.has(media.id)) return fail(file ? 'ASSET_INVALID' : 'ASSET_MISSING', '저장된 영상 자료를 찾을 수 없어요.');
     }
+    // 사용자 밈은 모두 자막·밈이 쓰므로 하나라도 없으면 열지 않는다.
+    for (const meme of project.memeManifest ?? []) {
+      const file = await readUserMeme(meme.id);
+      if (!file || file.size !== meme.byteLength) return fail(file ? 'ASSET_INVALID' : 'ASSET_MISSING', '저장된 밈 자료를 찾을 수 없어요.');
+    }
     return { ok: true, project: present.length === project.mediaManifest.length ? project : { ...project, mediaManifest: present } };
   } catch (error) { return storageFailure(error); }
   finally { db?.close(); }
 }
 
 // 어느 영상 작품의 자료 목록에도 없는 바이트와 메타데이터를 지운다. 배타 영상 catalog 잠금 안에서만 부른다.
+// 사용자 밈 바이트는 작품이 쓰거나 내 밈 보관함에 있으면 남긴다(docs/VIDEO_USER_MEME_REVIEW.md 조건 04).
 export async function removeOrphanMedia(): Promise<number> {
   const db = await openVideoDatabase();
-  let used: Set<string>;
+  let used: Set<string>, usedMemes: Set<string>;
   try {
     const tx = db.transaction(['projects', 'media'], 'readwrite');
     const finished = done(tx);
     const projects = await request<VideoProject[]>(tx.objectStore('projects').getAll());
     used = new Set(projects.flatMap(project => project.mediaManifest.map(media => media.id)));
+    usedMemes = new Set(projects.flatMap(project => project.memeManifest?.map(meme => meme.id) ?? []));
     const keys = await request(tx.objectStore('media').getAllKeys()) as string[];
     for (const key of keys) if (!used.has(key)) tx.objectStore('media').delete(key);
     await finished;
   } finally { db.close(); }
+  // 보관함을 읽지 못하면 밈은 지우지 않는다(보관함에만 있는 밈을 잃지 않게).
+  const library = await libraryIds().catch(() => null);
+  if (library) await removeUserMemesExcept(new Set([...usedMemes, ...library]));
   return removeMediaExcept(used);
 }
 

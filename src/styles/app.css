@@ -335,3 +335,15 @@ body.dragging-element, body.dragging-element * { cursor: grabbing !important; us
 .comic-reader .on-dark { min-height: 36px; padding: 0 12px; border-radius: 8px; color: #fff; }
 .comic-reader .on-dark:hover:not(:disabled) { background: #fff2; }
 .comic-reader .on-dark:disabled { opacity: .4; }
+
+/* 영상 밈 패널의 내 밈(2026-12-04, docs/VIDEO_USER_MEME_REVIEW.md) */
+.mine-actions { display: flex; gap: 8px; margin-bottom: 8px; }
+.mine-actions button { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+.mine-search { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.mine-search .panel-search { width: 100%; }
+.mine-search button { width: 100%; }
+.mine-item { position: relative; }
+.mine-remove { position: absolute; top: 2px; right: 2px; width: 26px; min-width: 26px; height: 26px; min-height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: #fff; font-size: 16px; line-height: 1; }
+.mine-remove:hover:not(:disabled) { border-color: #c92a2a; color: #c92a2a; }
+.meme-thumb-empty { display: block; width: 100%; aspect-ratio: 1; }
+.panel-body h3 + .mine-actions { margin-top: 2px; }

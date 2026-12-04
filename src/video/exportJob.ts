@@ -15,7 +15,8 @@ import { directory, readMedia } from './mediaStore';
 
 export const OUTPUT_SCALE = 1.5;
 export const VIDEO_BITRATE = 8_000_000;
-export type ExportMeme = { id: string; kind: 'sticker' | 'clip'; durationMs: number; blob: Blob; soundBlob: Blob | null };
+// mime: 스티커를 풀 형식(내장·사용자 밈 모두 지금은 image/webp). 밈 영상은 컨테이너를 읽어 알아낸다.
+export type ExportMeme = { id: string; kind: 'sticker' | 'clip'; durationMs: number; mime: string; blob: Blob; soundBlob: Blob | null };
 export type ExportRequest = {
   type: 'export'; project: VideoProject;
   // 자막 그림(1.5배)과 논리 상자. 메인 스레드가 layoutText로 그린다.
@@ -41,8 +42,8 @@ export async function choosePair(width: number, height: number, fps: number) {
 // 스티커: ImageDecoder 프레임 시각(마이크로초 → ms)을 한 번 모아 두고, 타임스탬프 ≤ m인 프레임만 그때 푼다(계약 §3).
 class StickerSource {
   private constructor(private decoder: ImageDecoder, readonly timestampsMs: number[]) {}
-  static async open(blob: Blob) {
-    const decoder = new ImageDecoder({ data: blob.stream(), type: 'image/webp' });
+  static async open(blob: Blob, mime: string) {
+    const decoder = new ImageDecoder({ data: blob.stream(), type: mime });
     await decoder.tracks.ready; await decoder.completed;
     const count = decoder.tracks.selectedTrack!.frameCount; const timestampsMs: number[] = [];
     for (let i = 0; i < count; i++) { const { image } = await decoder.decode({ frameIndex: i }); timestampsMs.push(image.timestamp / 1000); image.close(); }
@@ -112,7 +113,7 @@ export async function runExport(request: ExportRequest, isCancelled: () => boole
     for (const meme of memeOverlays) {
       const item = memeById.get(meme.memeId);
       if (!item) throw new ExportStop('ASSET_MISSING', '밈 자료를 찾을 수 없어요.');
-      if (item.kind === 'sticker' && !stickers.has(item.id)) stickers.set(item.id, await StickerSource.open(item.blob));
+      if (item.kind === 'sticker' && !stickers.has(item.id)) stickers.set(item.id, await StickerSource.open(item.blob, item.mime));
       if (item.kind === 'clip') {
         const times: number[] = [];
         for (let k = 0; k < frames; k++) { const t = Math.floor(Math.floor((k * 1_000_000) / fps) / 1000); if (isVisible(meme, t)) times.push((memeTime(t - meme.startMs, item.durationMs) + 1) / 1000); }

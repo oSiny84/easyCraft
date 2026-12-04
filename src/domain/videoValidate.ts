@@ -4,7 +4,7 @@ import { concurrencyProblem, totalMs } from './timeline';
 import { fail, type Failure } from './types';
 import { ASSET_ID, COLOR, ISO_DATE, UUID, codePoints, isBlankText, onlyKeys } from './validate';
 import { CANVAS, CLIP_SPEEDS, MEDIA_MIMES, VIDEO_FPS, VIDEO_LIMITS, VIDEO_SCHEMA_VERSION, VOLUMES } from './videoLimits';
-import type { AudioSettings, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeOverlay, Overlay, VideoProject, VideoProjectContent } from './videoTypes';
+import type { AudioSettings, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeOverlay, Overlay, UserMeme, VideoProject, VideoProjectContent } from './videoTypes';
 
 const invalid = (message: string) => fail('INVALID_VALUE', message);
 const isInt = (value: unknown): value is number => Number.isInteger(value);
@@ -27,6 +27,18 @@ export function checkMedia(media: Media): Failure | null {
   if (typeof media.hasAudio !== 'boolean') return fail('ASSET_INVALID', '영상 소리 정보가 올바르지 않아요.');
   if (typeof media.videoCodec !== 'string' || !CODEC.test(media.videoCodec)) return fail('ASSET_INVALID', '영상 코덱 정보가 올바르지 않아요.');
   if (media.hasAudio ? typeof media.audioCodec !== 'string' || !CODEC.test(media.audioCodec) : media.audioCodec !== null) return fail('ASSET_INVALID', '영상 소리 코덱 정보가 올바르지 않아요.');
+  return null;
+}
+
+// 사용자 밈 항목(2026-12-04, 계약 §5 사용자 밈). 1단계는 WebP로 다시 만든 멈춘 그림만 받는다(durationMs 0).
+export function checkUserMeme(meme: UserMeme): Failure | null {
+  if (!meme || typeof meme !== 'object') return fail('ASSET_INVALID', '밈 자료 형식이 올바르지 않아요.');
+  if (onlyKeys(meme, ['id', 'kind', 'mime', 'byteLength', 'width', 'height', 'durationMs'], '밈 자료')) return fail('ASSET_INVALID', '밈 자료에 알 수 없는 값이 있어요.');
+  if (typeof meme.id !== 'string' || !ASSET_ID.test(meme.id)) return fail('ASSET_INVALID', '밈 자료 ID가 올바르지 않아요.');
+  if (meme.kind !== 'sticker' || meme.mime !== 'image/webp' || meme.durationMs !== 0) return fail('ASSET_INVALID', '이 버전에서는 멈춘 그림 밈만 열 수 있어요.');
+  if (!isInt(meme.byteLength) || meme.byteLength < 1 || meme.byteLength > VIDEO_LIMITS.userMemeBytesMax) return fail('ASSET_INVALID', '밈 파일 크기가 올바르지 않아요.');
+  if (!isInt(meme.width) || !isInt(meme.height) || meme.width < 1 || meme.height < 1 || meme.width > VIDEO_LIMITS.userMemeSideMax || meme.height > VIDEO_LIMITS.userMemeSideMax) return fail('ASSET_INVALID', '밈 그림 크기가 올바르지 않아요.');
+  if (Math.max(meme.width / meme.height, meme.height / meme.width) > VIDEO_LIMITS.userMemeAspectMax) return fail('ASSET_INVALID', '밈 그림이 너무 길쭉해요.');
   return null;
 }
 
@@ -142,11 +154,29 @@ export function checkVideoContent(content: VideoProjectContent, catalog: Builtin
   const total = totalMs(content.clips);
   if (!Number.isSafeInteger(total)) return invalid('영상 길이가 올바르지 않아요.');
 
+  // 사용자 밈 목록: 없으면 undefined(저장본에는 필드가 없다). 있으면 비어 있지 않고, 항목마다 자막·밈이 써야 한다.
+  // 쓰지 않는 항목을 남기지 않아야 사용자 밈을 모두 지운 작품이 앞 버전에서 다시 열린다(명령은 finish에서 정리한다).
+  const userMemes = new Map<string, UserMeme>();
+  if (content.memeManifest !== undefined) {
+    if (!Array.isArray(content.memeManifest) || !content.memeManifest.length) return invalid('밈 자료 목록이 올바르지 않아요.');
+    if (content.memeManifest.length > VIDEO_LIMITS.userMemes) return fail('LIMIT_EXCEEDED', '내 밈을 더 넣을 수 없어요.');
+    for (const item of content.memeManifest) {
+      const problem = checkUserMeme(item);
+      if (problem) return problem;
+      if (userMemes.has(item.id) || catalog.meme(item.id)) return fail('ASSET_INVALID', '밈 자료가 중복되어 있어요.');
+      userMemes.set(item.id, item);
+    }
+    const used = new Set(content.overlays.flatMap(overlay => overlay?.type === 'meme' ? [overlay.memeId] : []));
+    if ([...userMemes.keys()].some(id => !used.has(id))) return invalid('쓰지 않는 밈 자료가 남아 있어요.');
+  }
+  // 밈 검사는 내장 목록을 먼저 보고, 없으면 이 작품의 사용자 밈 목록을 본다.
+  const memes: BuiltinCatalog = userMemes.size ? { meme: id => catalog.meme(id) ?? userMemes.get(id), hasMusic: catalog.hasMusic } : catalog;
+
   if (content.overlays.length > VIDEO_LIMITS.overlays) return fail('LIMIT_EXCEEDED', '자막·밈을 더 넣을 수 없어요.');
   if (!content.clips.length && content.overlays.length) return invalid('영상이 없으면 자막·밈도 없어야 해요.');
   const canvas = CANVAS[content.orientation];
   for (const overlay of content.overlays) {
-    const problem = checkOverlay(overlay, canvas, total, catalog);
+    const problem = checkOverlay(overlay, canvas, total, memes);
     if (problem) return problem;
     if (ids.has(overlay.id)) return invalid('자막·밈 ID가 중복되어 있어요.');
     ids.add(overlay.id);
@@ -161,7 +191,7 @@ export function validateVideoProject(value: unknown, catalog: BuiltinCatalog): {
   const project = value as VideoProject;
   if (typeof project.schemaVersion === 'number' && project.schemaVersion > VIDEO_SCHEMA_VERSION) return fail('UNSUPPORTED_VERSION', '더 새로운 버전에서 만든 작품이라 열 수 없어요.');
   if (project.schemaVersion !== VIDEO_SCHEMA_VERSION) return invalid('영상 작품 버전이 올바르지 않아요.');
-  const keys = onlyKeys(project, ['schemaVersion', 'kind', 'id', 'title', 'revision', 'createdAt', 'updatedAt', 'orientation', 'fps', 'clips', 'overlays', 'audio', 'mediaManifest'], '영상 작품');
+  const keys = onlyKeys(project, ['schemaVersion', 'kind', 'id', 'title', 'revision', 'createdAt', 'updatedAt', 'orientation', 'fps', 'clips', 'overlays', 'audio', 'mediaManifest', 'memeManifest'], '영상 작품');
   if (keys) return keys;
   if (project.kind !== 'video') return invalid('영상 작품이 아니에요.');
   if (typeof project.id !== 'string' || !UUID.test(project.id)) return invalid('작품 ID가 올바르지 않아요.');

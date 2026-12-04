@@ -8,7 +8,7 @@ import type { BuiltinCatalog, Orientation, VideoProject } from '../domain/videoT
 import { createVideoStore } from '../state/videoStore';
 import { acquireSession, VIDEO_LOCKS } from '../storage/locks';
 import { loadBuiltins, type Builtins } from './builtins';
-import { storeVerifiedMedia } from './mediaStore';
+import { storeUserMeme, storeVerifiedMedia } from './mediaStore';
 import { openVideoProject } from './videoDatabase';
 import { downloadOriginal, VideoEditor, type VideoSession } from './VideoEditor';
 import { deserializeVideoProject } from './videoFile';
@@ -57,6 +57,11 @@ export function VideoApp({ resumeId, onStart }: { resumeId: string | null; onSta
     if (!result.ok) return result.message;
     for (const [id, blob] of result.media) {
       const stored = await storeVerifiedMedia(id, blob);
+      if (!stored.ok) return stored.message;
+    }
+    // 사용자 밈 바이트도 이 컴퓨터에 둔다. 내 밈 보관함에는 넣지 않는다(이 작품 안에서만 쓰인다).
+    for (const [id, blob] of result.memes) {
+      const stored = await storeUserMeme(id, blob);
       if (!stored.ok) return stored.message;
     }
     await show(result.project, '작품 파일을 새 작품으로 열었어요.', false);

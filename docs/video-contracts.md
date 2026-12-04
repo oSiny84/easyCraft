@@ -44,16 +44,18 @@
 
 | 객체 | 저장 필드와 의미 |
 |---|---|
-| VideoProject | schemaVersion=1, kind='video', id, title, revision, createdAt, updatedAt, orientation, fps, clips, overlays, audio, mediaManifest |
+| VideoProject | schemaVersion=1, kind='video', id, title, revision, createdAt, updatedAt, orientation, fps, clips, overlays, audio, mediaManifest, memeManifest(선택, 2026-12-04) |
 | orientation | 'landscape'(논리 1280×720, 출력 1920×1080) 또는 'portrait'(논리 720×1280, 출력 1080×1920). 새 작품을 만들 때 고른다(`새 작품` → 가로 영상 = 'landscape', 쇼츠 = 'portrait', `src/video/NewVideoDialog.tsx`). 그 뒤로 어떤 명령도 바꾸지 않는다. 방향이 다른 영상은 contain으로 맞추고 여백은 검은색이다(§3). 2026-11-22 사용자 요청(아이가 쇼츠로 편집하는 곳을 찾지 못함)으로 바꿨다. 그 전에는 새 작품이 'landscape'이고 clips가 비어 있을 때 addClip이 첫 영상의 표시 크기로 정했다. 필드와 값은 그대로라 schemaVersion 1을 유지하고 v0.0.5와 서로 열린다. 다만 v0.0.5는 이 판에서 만든 빈 작품에 첫 영상을 넣으면 옛 규칙대로 방향을 다시 정한다(v0.0.5 코드 기준, 실행해 보지 않음) |
 | fps | 24·25·30 중 하나. 새 작품은 30. clips가 비어 있을 때 addClip이 첫 영상에서 정한다. 영상 프레임률 f가 40보다 크면 40 이하가 될 때까지 절반으로 줄이고(60→30, 50→25, 120→30), 24·25·30 중 가장 가까운 값으로 반올림한다(23.976→24, 29.97→30). 그 뒤 추가하는 조각은 바꾸지 않는다 |
 | Clip | id, mediaId, inMs, outMs, muted, speed(선택). speed는 0.5·1.5·2·4 중 하나이고 **1배는 저장하지 않는다**(필드가 없으면 1배, `speed: 1`은 검사에서 거부). 2026-11-10 사용자 요청으로 추가했으며 schemaVersion은 1을 유지한다: speed가 없는 문서는 이전과 같고, speed를 쓴 문서는 v0.0.3 이하가 알 수 없는 값으로 거부한다. inMs·outMs는 원본 영상 안의 구간(정수 ms, 0 ≤ inMs < outMs ≤ Media.durationMs). muted 기본 false. clips 배열 순서가 재생 순서다. 조각의 작품 안 시작 시각은 앞 조각 길이의 합으로 계산하고 저장하지 않는다 |
 | Overlay 공통 | id, type('caption' 또는 'meme'), startMs, durationMs, x, y, width. startMs·durationMs는 작품 시각의 정수 ms. overlays 배열 순서가 뒤→앞 그리기 순서다(자막과 밈을 한 배열에 둔다) |
 | CaptionOverlay | 공통 + text, fontId, fontSize, bold, color, align, lineHeight, backdrop('none' 또는 'band'). 높이는 저장하지 않고 layoutText로 계산한다(슬라이드 TextElement와 같다) |
-| MemeOverlay | 공통 + height, memeId, memeKind('sticker' 또는 'clip'), soundOn(기본 true). memeKind는 내장 목록의 kind를 복사한 값이며 검사에서 일치해야 한다. 반복 여부는 저장하지 않는다(항상 반복, §3) |
+| MemeOverlay | 공통 + height, memeId, memeKind('sticker' 또는 'clip'), soundOn(기본 true). memeKind는 내장 목록(사용자 밈은 memeManifest 항목)의 kind를 복사한 값이며 검사에서 일치해야 한다. 밈 검사는 내장 목록을 먼저 보고, 없으면 그 작품의 memeManifest를 본다. 반복 여부는 저장하지 않는다(항상 반복, §3) |
 | AudioSettings | originalVolume(0, 0.5, 1 중 하나. 기본 1), musicId(내장 음악 ID 또는 null. 기본 null), musicVolume(0, 0.5, 1 중 하나. 기본 0.5) |
 | Media | id(원본 파일 바이트의 **조각 해시**, 64자리 hex. 8MiB 조각마다 SHA-256을 구해 순서대로 이어 붙인 바이트의 SHA-256. 마지막 조각은 남은 길이. `crypto.subtle.digest`가 입력 전체를 메모리에 받아 2GiB 파일을 한 번에 해시할 수 없기 때문이다. 슬라이드 사진 id(전체 SHA-256)와 계산법이 다르며 두 저장소는 id를 섞지 않는다), mime('video/mp4', 'video/quicktime', 'video/webm' 중 하나), byteLength, durationMs, width, height(회전을 적용한 표시 크기), rotation(0·90·180·270. 컨테이너가 알려 준 값), fps(원본 값, 소수 허용), hasAudio, videoCodec(예: 'avc1.64001f', 'hvc1.1.6.L93.B0', 'vp09.00.10.08'), audioCodec('mp4a.40.2', 'opus' 등, 없으면 null) |
 | mediaManifest | Media 배열. 조각에서 지운 영상도 작품을 지울 때까지 남겨 다시 넣을 수 있게 한다(슬라이드의 assetManifest와 같은 규칙) |
+| memeManifest | 사용자 밈(UserMeme) 배열. **선택 필드이며 사용자 밈이 없으면 저장하지 않는다**(2026-12-04, [VIDEO_USER_MEME_REVIEW.md](VIDEO_USER_MEME_REVIEW.md) 조건 01). 있으면 비어 있지 않고, 항목마다 자막·밈이 그 id를 써야 한다. 밈을 지우는 명령은 같은 명령 안에서 쓰지 않는 항목을 뺀다(`videoApply.ts` finish). 그래서 사용자 밈을 모두 지운 작품은 v0.0.8 이하에서도 열린다. 편집 중의 작품 값에는 키가 undefined로 남을 수 있고(공통 틀 history.ts가 내용을 작품 위에 펼치기 때문), 저장소·원본 파일에는 `storedVideoProject`가 키를 뺀다. schemaVersion은 1 그대로다 |
+| UserMeme | id(저장한 바이트 전체의 SHA-256, 64자리 hex. 영상 Media의 조각 해시와 다르다), kind, mime, byteLength, width, height, durationMs. **1단계는 kind 'sticker', mime 'image/webp', durationMs 0(멈춘 그림)만 받는다.** 바이트는 문서 밖 OPFS `canvacraft-video/memes/<id>`에 있다(§6). 내장 밈 ID는 64자리 hex가 될 수 없어(§2 내장 목록 검사) 두 종류가 겹치지 않는다 |
 | VideoProjectSummary | projectId, kind='video', title, updatedAt, revision, durationMs, thumbnailRevision, thumbnail(첫 조각 첫 프레임의 320×180 또는 180×320 JPEG). 미리보기는 삭제·재생성 가능한 파생 저장물이다 |
 
 내장 자산 목록(밈·효과음·음악)은 문서가 아니라 앱 파일이다. 문서는 ID로만 참조한다.
@@ -64,7 +66,7 @@
 | 효과음·음악 | `public/sounds/manifest.json`: sfx[]와 music[]. 항목은 id, label, file, durationMs, sha256, license. 모두 48kHz로 미리 변환한 파일만 넣는다 |
 | 삭제 금지 | 한 번 배포한 밈·소리 ID는 목록에서 지우지 않는다. 패널에서 빼려면 hidden=true로 숨긴다. 저장된 작품이 ID로 참조하기 때문이다. 음악 목록은 애니메이션 편집기도 함께 쓰며([animation-contracts.md](animation-contracts.md) §2) 이 규칙이 애니메이션 작품에도 적용된다 |
 
-되돌리기가 복원하는 내용(VideoProjectContent)은 title, orientation, fps, clips, overlays, audio, mediaManifest다. revision·updatedAt은 내용과 분리한다(슬라이드 계약 §4).
+되돌리기가 복원하는 내용(VideoProjectContent)은 title, orientation, fps, clips, overlays, audio, mediaManifest, memeManifest다. revision·updatedAt은 내용과 분리한다(슬라이드 계약 §4).
 
 ## 3. 시간·좌표·자막·밈 규칙
 
@@ -168,7 +170,8 @@ undo/redo의 revision 발급, redo 비우기, 기록 상한(500개·추정 32MiB
 | 겹침 요소 시간 | 0 ≤ startMs < total, 1,000 ≤ durationMs ≤ 60,000, startMs + durationMs ≤ total. 조각이 없으면 겹침 요소도 없어야 한다 |
 | 좌표·크기 | 캔버스 W×H에 대해 x: −W~2W, y: −H~2H. 자막 width 16~W. 밈 width 32~W, height 32~H, 내장 목록 비율과 0.1% 이내. 계산한 요소 영역이 캔버스와 교차해야 한다 |
 | 자막 스타일 | fontSize 12~240, lineHeight 1~2, align left/center/right, 등록 fontId, 굵기 허용 글꼴만 bold, 색 #RRGGBB, backdrop none/band |
-| 밈 | memeId가 내장 목록에 있고 memeKind가 일치. 어느 시각에도 밈 영상 2개·스티커 4개 이하(§3의 겹침 정의) |
+| 밈 | memeId가 내장 목록 또는 그 작품의 memeManifest에 있고 memeKind가 일치. 어느 시각에도 밈 영상 2개·스티커 4개 이하(§3의 겹침 정의, 사용자 밈 스티커도 센다) |
+| 사용자 밈(2026-12-04) | 작품당 50가지. 저장하는 그림은 긴 변 1280 이하 WebP, 8MiB 이하, 가로세로 비율 8:1 이내, durationMs 0. 받는 원본은 30MiB·각 변 8192·3,600만 화소 이하이고 PNG·JPEG·WebP·GIF만(헤더로 판단, 풀기 전에 검사. SVG·HEIC 거부). 움직이는 그림은 첫 장면만 쓴다. 항상 WebP로 다시 만들어 위치 정보 등 숨은 데이터를 남기지 않는다(`src/video/userMemes.ts`) |
 | 내장 밈 파일 | 스티커 1,000~5,000ms, 512×512 이하, 투명 채널 있음. 밈 영상 1,000~10,000ms, 1280×720 이하. 효과음 3,000ms 이내, 음악 300,000ms 이내. 목록 검사는 빌드 시험(`tests/contracts`)에서 한다 |
 | 소리 | originalVolume·musicVolume ∈ {0, 0.5, 1}, musicId는 null 또는 내장 목록 ID |
 | ID | 작품·조각·요소 UUID(슬라이드 validate.ts의 UUID와 같다), Media 64자리 hex, 작품 안 중복 거부 |
@@ -215,7 +218,9 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 | 저장 순서 | 바이트는 가져올 때 이미 저장돼 있다. 자동 저장은 projects와 summaries를 한 트랜잭션으로 갱신하며 이 성공이 저장 확정이다. 더 새로운 revision이 저장돼 있으면 REVISION_CONFLICT(슬라이드 계약 §6과 같다) |
 | 자동 저장 시점 | 변경 1초 뒤, 연속 편집 중 최대 5초(슬라이드와 같다. `autosave.ts` 재사용) |
 | 잠금 | Web Locks 이름은 `canvacraft-video-catalog`(공유)와 `canvacraft-video-project-<id>`(배타). 순서는 catalog → project. 슬라이드 잠금과 이름이 달라 같은 id의 작품이 있어도 충돌하지 않는다. 잠금이 없으면 읽기 전용(슬라이드 계약 §6 Phase 8 결정과 같다). 둘째 탭은 읽기 전용 |
-| 고아 정리 | 어느 영상 작품의 mediaManifest에도 없는 바이트를 지운다. 배타 `canvacraft-video-catalog` 잠금을 얻었을 때만, 즉 영상 편집 세션이 없을 때만 한다. 가져오기 뒤 addClip을 되돌린 바이트도 이때 지워진다. 슬라이드 저장소의 `removeOrphanAssets`와 트랜잭션·잠금을 섞지 않는다 |
+| 사용자 밈 바이트(2026-12-04) | OPFS `canvacraft-video/memes/<id>`. 영상 폴더(media/)에 두지 않는다. v0.0.8 이하의 고아 정리는 media/와 tmp/만 지우므로 앞 버전을 켜도 밈 파일이 남는다. 자동 저장·열기는 memeManifest 항목의 바이트가 있고 크기가 같은지 본다(없으면 ASSET_MISSING으로 저장·열기를 하지 않는다) |
+| 내 밈 보관함(2026-12-04) | 새 IndexedDB `canvacraft-video-memes` 버전 1, 저장 칸 memes(id, meme: UserMeme, addedAt). 기기별 상태라 작품 문서·되돌리기와 따로 둔다. `canvacraft-video`의 버전은 올리지 않는다 |
+| 고아 정리 | 어느 영상 작품의 mediaManifest에도 없는 바이트를 지운다. 사용자 밈 바이트는 어느 작품의 memeManifest에도, 내 밈 보관함에도 없을 때만 지운다(보관함을 읽지 못하면 밈은 지우지 않는다). 배타 `canvacraft-video-catalog` 잠금을 얻었을 때만, 즉 영상 편집 세션이 없을 때만 한다. 가져오기 뒤 addClip을 되돌린 바이트도 이때 지워진다. 슬라이드 저장소의 `removeOrphanAssets`와 트랜잭션·잠금을 섞지 않는다 |
 | 작품 삭제 | 작품 목록의 '이 컴퓨터에서 지우기'는 문서·요약·미리보기를 지우고 고아 정리를 실행해 그 작품만 쓰던 바이트를 회수한다. 내려받은 파일은 지우지 않는다. undo 대상이 아니다 |
 | 용량 표시 | 영상 패널에 "이 컴퓨터에 영상을 더 넣을 자리: 약 n GB"를 `estimate()`로 표시한다. 추정값이며 보장이 아니다 |
 | 영구 보관 | `navigator.storage.persist()`를 요청하되 보장으로 설명하지 않는다(슬라이드와 같다) |
@@ -230,11 +235,11 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 
 | 항목 | 규칙 |
 |---|---|
-| 구조 | ZIP. manifest.json `{ format: 'canvavideo', schemaVersion: 1 }`, project.json(조각이 쓰는 Media만 든 mediaManifest), media/<sha256>.mp4 / .mov / .webm(STORE, 압축 안 함). 밈·효과음·음악은 ID로만 참조하므로 넣지 않는다 |
+| 구조 | ZIP. manifest.json `{ format: 'canvavideo', schemaVersion: 1 }`, project.json(조각이 쓰는 Media만 든 mediaManifest), media/<sha256>.mp4 / .mov / .webm, memes/<sha256>.webp(STORE, 압축 안 함). 내장 밈·효과음·음악은 ID로만 참조하므로 넣지 않는다. 사용자 밈(2026-12-04)은 다른 컴퓨터에서도 열리도록 바이트를 넣는다 |
 | 형식 구분 | format이 'canvavideo'가 아니면 영상 편집기는 INVALID_VALUE("영상 작품 파일이 아니에요")로 거부한다. 슬라이드 편집기가 format 'canvacraft'가 아닌 파일을 거부하는 것은 코드에서 확인됨(`src/storage/projectFile.ts` 101행, "CanvaCraft 작품 파일이 아니에요"). 그래서 `.canvavideo`를 슬라이드 편집기에서 열어도 깨지지 않는다 |
 | 열기 | 검증 후 새 projectId, revision 0으로 가져온다(슬라이드 계약 §6과 같다). media/ 항목은 해시를 다시 계산해 파일명과 비교하고 저장소에 복사한다 |
-| 검사 | 허용 경로만, 중복·절대·상위 경로·암호화 항목 거부. media 항목은 STORE(압축 없음)만 허용하고, 중앙 디렉터리와 로컬 헤더의 크기·위치가 서로 맞고 파일 범위 안이어야 한다. manifest·project.json은 슬라이드 계약 §5처럼 실제 해제 바이트에 상한을 둔다. 항목 수 ≤ 22(manifest, project, media 20) |
-| 크기 | 저장 전에 예상 크기(media byteLength 합 + 1MiB)를 보여 주고 확인을 받는다 |
+| 검사 | 허용 경로만, 중복·절대·상위 경로·암호화 항목 거부. media 항목은 STORE(압축 없음)만 허용하고, 중앙 디렉터리와 로컬 헤더의 크기·위치가 서로 맞고 파일 범위 안이어야 한다. manifest·project.json은 슬라이드 계약 §5처럼 실제 해제 바이트에 상한을 둔다. 항목 수 ≤ 72(manifest, project, media 20, 사용자 밈 50). memes 항목은 문서의 memeManifest와 정확히 같아야 하고, 크기·SHA-256·WebP 머리(멈춘 그림, 문서와 같은 width·height)가 맞아야 한다. 연 밈은 그 컴퓨터의 저장소에만 넣고 내 밈 보관함에는 넣지 않는다 |
+| 크기 | 저장 전에 예상 크기(media·사용자 밈 byteLength 합 + 1MiB)를 보여 주고 확인을 받는다 |
 | 대용량 | JSZip을 쓰지 않는다(ZIP 전체를 메모리에 올린다). **자체 STORE ZIP**(V2 결정): 쓰기는 헤더 바이트와 OPFS 파일 Blob을 `new Blob([...])`으로 이어 붙여 흘려 쓰고 CRC-32는 스트림으로 계산한다. 읽기는 끝 레코드와 중앙 디렉터리만 읽고 항목은 `Blob.slice`로 꺼낸다. 4GiB를 넘을 수 있으므로 ZIP64를 지원한다. V2에서 1GB를 쓰기 10초·목록 읽기 3ms·CRC 일치·JS 힙 변화 없이 확인했다(ZIP32 시험 코드). 임시 규칙(V3 구현 후에도 유지, §9): media 합계 1GiB 이하만 원본 저장을 허용하고, 넘으면 "영상이 커서 원본 파일로 저장할 수 없어요. 이 컴퓨터에는 자동 저장돼 있어요"로 안내한다. 구현과 ZIP64 시험이 끝나면 이 상한을 없앤다 |
 
 ## 7. 모듈 API와 오류
@@ -286,7 +291,7 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 
 ### 네트워크·CSP·실행 파일
 
-영상·소리·밈·음악은 모두 같은 origin 파일 또는 저장소 Blob이다. 외부 요청은 0건이다(슬라이드 계약 §8과 같다). 바뀌어야 하는 곳:
+영상·소리·밈·음악은 모두 같은 origin 파일 또는 저장소 Blob이다. 앱 페이지가 보내는 외부 요청은 0건이다(슬라이드 계약 §8과 같다). 2026-12-04부터 밈 패널의 `인터넷에서 찾기`는 고정한 검색 주소(`https://www.google.com/search?tbm=isch&safe=active&q=…`)를 사용자가 누른 순간 `noopener`로 새 탭에 열 뿐이다. 검색어는 그 탭이 검색 사이트로 보낸다. 사진과 작품은 밖으로 나가지 않는다. 처음 누를 때 안내 창을 한 번 보인다. 보안 정책(CSP)은 바꾸지 않았다(배포본 시험에서 위반 0건). 바뀌어야 하는 곳:
 
 | 파일 | 변경 | 시점 |
 |---|---|---|
@@ -343,6 +348,10 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 | Worker 안 소리 섞기 | Worker가 직접 합산 | Worker에 OfflineAudioContext 없음, 10분 섞기 2.0초 | 확정 |
 
 V2에서 함께 바꾼 규칙: 원본 프레임 찾기에 1ms 허용(§3), Media id를 조각 해시로(§2·§6), 스티커 프레임 시각은 해독기 값(§3), MP4 Fast Start(§8).
+
+### 사용자 밈 (2026-12-04 사용자 요청)
+
+아이가 내장 밈이 낡았다고 해서 사용자가 직접 그림을 넣게 했다. 기술 검토와 구현 조건은 [VIDEO_USER_MEME_REVIEW.md](VIDEO_USER_MEME_REVIEW.md)에 있다. 사용자 결정: 붙여넣기(Ctrl+V)·그림 가져오기·검색 사이트를 새 탭으로 열기를 넣고, 앱 안 검색(검색 API)은 넣지 않는다. 검색 사이트는 정하지 않아 구글 이미지(안전 검색 요청)로 했다. 1단계는 멈춘 그림만이다(움직이는 그림은 첫 장면). 사용자 밈을 쓴 작품은 v0.0.8 이하에서 열리지 않는다(모르는 필드 거부). 쓰지 않은 작품은 그대로 열린다.
 
 ### 기획안과 달라진 점
 
