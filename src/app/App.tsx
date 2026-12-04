@@ -12,7 +12,8 @@ import { StartScreen, type EditorKind, type RecentWork } from './StartScreen';
 
 type Screen = { kind: 'loading' } | { kind: 'start'; note?: string; key: number } | { kind: 'home'; note?: string; key: number }
   | { kind: 'editor'; session: Session; note?: string; saved?: boolean; key: number } | { kind: 'video'; resumeId: string | null; key: number }
-  | { kind: 'animation'; resumeId: string | null; key: number } | { kind: 'comic'; resumeId: string | null; key: number };
+  | { kind: 'animation'; resumeId: string | null; key: number } | { kind: 'comic'; resumeId: string | null; key: number }
+  | { kind: 'father'; key: number };
 
 // 영상 편집기는 처음 들어갈 때 불러온다. 슬라이드만 쓰는 첫 화면의 크기를 늘리지 않는다.
 const VideoApp = lazy(() => import('../video/VideoApp').then(module => ({ default: module.VideoApp })));
@@ -20,6 +21,8 @@ const VideoApp = lazy(() => import('../video/VideoApp').then(module => ({ defaul
 const AnimationApp = lazy(() => import('../animation/AnimationApp').then(module => ({ default: module.AnimationApp })));
 // 만화 편집기도 처음 들어갈 때 불러온다.
 const ComicApp = lazy(() => import('../comic/ComicApp').then(module => ({ default: module.ComicApp })));
+// 아빠용 도구 모음(FatherCraft)도 처음 들어갈 때 불러온다.
+const FatherCraft = lazy(() => import('../father/FatherCraft').then(module => ({ default: module.FatherCraft })));
 
 // 시작 화면의 최근 작품: 슬라이드·영상·애니메이션·만화 저장소의 요약을 각각 읽어 최근순으로 섞는다. 한 곳을 읽지 못해도 나머지는 보여 준다.
 async function loadRecentWorks(): Promise<RecentWork[]> {
@@ -56,6 +59,7 @@ export function App() {
   const showVideo = useCallback((resumeId: string | null) => { closeCurrent(); setScreen({ kind: 'video', resumeId, key: ++editorKey.current }); }, [closeCurrent]);
   const showAnimation = useCallback((resumeId: string | null) => { closeCurrent(); setScreen({ kind: 'animation', resumeId, key: ++editorKey.current }); }, [closeCurrent]);
   const showComic = useCallback((resumeId: string | null) => { closeCurrent(); setScreen({ kind: 'comic', resumeId, key: ++editorKey.current }); }, [closeCurrent]);
+  const showFather = useCallback(() => { closeCurrent(); remember(null); setScreen({ kind: 'father', key: ++editorKey.current }); }, [closeCurrent]);
   const showNew = useCallback(() => { void show(createProject(newId, now), undefined, undefined, true); }, [show]);
   const openSaved = useCallback(async (projectId: string, note: string) => {
     const opened = await openProject(projectId);
@@ -102,7 +106,10 @@ export function App() {
   }, [show, showHome]);
 
   if (screen.kind === 'loading') return <p className="status" role="status">작품을 준비하고 있어요…</p>;
-  if (screen.kind === 'start') return <StartScreen key={screen.key} note={screen.note} loadRecent={loadRecentWorks} onChoose={choose} onOpen={openRecent} />;
+  if (screen.kind === 'start') return <StartScreen key={screen.key} note={screen.note} loadRecent={loadRecentWorks} onChoose={choose} onOpen={openRecent} onFather={showFather} />;
+  if (screen.kind === 'father') return <Suspense fallback={<p className="status" role="status">FatherCraft를 준비하고 있어요…</p>}>
+    <FatherCraft key={screen.key} onEasyCraft={() => showStart()} />
+  </Suspense>;
   if (screen.kind === 'video') return <Suspense fallback={<p className="status" role="status">영상 편집기를 준비하고 있어요…</p>}>
     <VideoApp key={screen.key} resumeId={screen.resumeId} onStart={showStart} />
   </Suspense>;

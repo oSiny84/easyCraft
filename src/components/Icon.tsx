@@ -37,6 +37,7 @@ const PATHS: Record<string, string> = {
   animation: 'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4',
   onion: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5',
   comic: 'M4 5h16v11h-9l-5 4v-4H4zM8 9h8M8 12h5',
+  key: 'M15 4a5 5 0 1 1-.01 0M11.5 12.5L4 20M7 17l2 2M5 19l2 2',
 };
 
 export function Icon({ name, size = 20 }: { name: keyof typeof PATHS | string; size?: number }) {

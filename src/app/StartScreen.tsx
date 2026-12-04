@@ -22,9 +22,9 @@ function Thumb({ blob, kind }: { blob: Blob | null; kind: EditorKind }) {
 const KIND_LABEL: Record<EditorKind, string> = { slide: '슬라이드', video: '영상', animation: '애니메이션', comic: '만화' };
 const KIND_ICON: Record<EditorKind, string> = { slide: 'template', video: 'video', animation: 'animation', comic: 'comic' };
 
-type Props = { note?: string; loadRecent: () => Promise<RecentWork[]>; onChoose: (kind: EditorKind) => void; onOpen: (work: RecentWork) => void };
+type Props = { note?: string; loadRecent: () => Promise<RecentWork[]>; onChoose: (kind: EditorKind) => void; onOpen: (work: RecentWork) => void; onFather: () => void };
 
-export function StartScreen({ note, loadRecent, onChoose, onOpen }: Props) {
+export function StartScreen({ note, loadRecent, onChoose, onOpen, onFather }: Props) {
   const [recent, setRecent] = useState<RecentWork[]>();
   const [status, setStatus] = useState(note ?? '');
   useEffect(() => {
@@ -34,7 +34,8 @@ export function StartScreen({ note, loadRecent, onChoose, onOpen }: Props) {
   }, [loadRecent]);
 
   return <div className="home start">
-    <header className="topbar"><strong className="brand">easyCraft</strong></header>
+    {/* 오른쪽 끝의 FatherCraft는 아빠용 도구 모음(src/father)으로 가는 작은 링크다. 아이가 보는 타일과 섞지 않는다. */}
+    <header className="topbar"><strong className="brand">easyCraft</strong><span className="spacer" /><button className="craft-link on-gradient" onClick={onFather}>FatherCraft</button></header>
     <main className="home-body">
       <p className="home-status" role="status">{status}</p>
       <h1 className="start-title">무엇을 만들까요?</h1>
