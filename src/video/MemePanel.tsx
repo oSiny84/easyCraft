@@ -2,7 +2,7 @@
 // 내 밈: 그림 가져오기·붙여넣기 단추, 인터넷 검색(검색 사이트를 새 탭으로 연다), 이 컴퓨터에 넣어 둔 그림 카드(누르면 넣기, × 지우기).
 // 앱 밈: 찾기, 분류 칩(고양이·강아지·리액션·효과), 카드. 누르면 화면 가운데에, 끌어다 놓으면 놓은 곳에 넣는다.
 // 스티커 카드는 움직이는 WebP가 그대로 움직이고, 밈 영상 카드는 마우스를 올리거나 누르면 소리 없이 움직임을 보여 준다.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import type { UserMeme } from '../domain/videoTypes';
 import { builtinUrl, type MemeCategory, type MemeItem } from './builtins';
@@ -36,6 +36,8 @@ export function MemePanel({ memes, disabled, onAdd, mine }: Props) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<MemeCategory | 'all'>('all');
   const [words, setWords] = useState('');
+  const [empty, setEmpty] = useState(false);
+  const searchBox = useRef<HTMLInputElement>(null);
   const shown = useMemo(() => {
     const words = query.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
     return (memes ?? []).filter(item => !item.hidden && (category === 'all' || item.category === category) && words.every(word => [item.label, ...item.tags].join(' ').toLowerCase().includes(word)));
@@ -46,8 +48,15 @@ export function MemePanel({ memes, disabled, onAdd, mine }: Props) {
       <button className="primary" disabled={disabled || mine.busy} onClick={mine.onChooseFile}><Icon name="upload" size={18} />그림 가져오기</button>
       <button className="outline" disabled={disabled || mine.busy} onClick={mine.onPaste}>붙여넣기</button>
     </div>
-    <form className="mine-search" role="search" onSubmit={event => { event.preventDefault(); mine.onSearch(words); }}>
-      <input className="panel-search" type="search" aria-label="인터넷 검색어" placeholder="예: 웃긴 고양이" maxLength={SEARCH_MAX} value={words} onChange={event => setWords(event.target.value)} />
+    {/* 찾을 말 없이 누르면 새 탭을 열지 않고 검색 칸으로 데려간다(칸을 빨갛게, 바로 아래에 안내). 2026-12-04 사용자 보고: 아무 반응이 없는 줄 알았다. */}
+    <form className="mine-search" role="search" onSubmit={event => {
+      event.preventDefault();
+      if (!words.trim()) { setEmpty(true); searchBox.current?.focus(); return; }
+      mine.onSearch(words);
+    }}>
+      <input ref={searchBox} className={empty ? 'panel-search needs-words' : 'panel-search'} type="search" aria-label="인터넷 검색어" placeholder="예: 웃긴 고양이" maxLength={SEARCH_MAX}
+        aria-invalid={empty} aria-describedby={empty ? 'mine-search-hint' : undefined} value={words} onChange={event => { setWords(event.target.value); if (event.target.value.trim()) setEmpty(false); }} />
+      {empty && <p id="mine-search-hint" className="mine-search-hint">찾을 말을 먼저 써 주세요.</p>}
       <button className="outline" type="submit">인터넷에서 찾기</button>
     </form>
     <p className="panel-note">찾은 그림을 크게 연 다음 오른쪽 단추로 '이미지 복사'를 누르고, 여기로 돌아와 Ctrl+V를 누르면 내 밈에 들어가요.</p>

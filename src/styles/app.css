@@ -364,3 +364,8 @@ body.dragging-element, body.dragging-element * { cursor: grabbing !important; us
 .mine-remove:hover:not(:disabled) { border-color: #c92a2a; color: #c92a2a; }
 .meme-thumb-empty { display: block; width: 100%; aspect-ratio: 1; }
 .panel-body h3 + .mine-actions { margin-top: 2px; }
+
+/* 시작 화면 버전 표시(2026-12-04)와 밈 패널의 빈 검색어 안내 */
+.home .app-version { margin-left: 8px; font-size: 13px; font-weight: 600; opacity: .8; }
+.panel-search.needs-words { border-color: #c92a2a; box-shadow: 0 0 0 2px #ffe3e3; }
+.mine-search-hint { margin: -2px 0 0; font-size: 13px; font-weight: 700; color: #c92a2a; }

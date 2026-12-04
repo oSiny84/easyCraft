@@ -35,7 +35,7 @@ export function StartScreen({ note, loadRecent, onChoose, onOpen, onFather }: Pr
 
   return <div className="home start">
     {/* 오른쪽 끝의 FatherCraft는 아빠용 도구 모음(src/father)으로 가는 작은 링크다. 아이가 보는 타일과 섞지 않는다. */}
-    <header className="topbar"><strong className="brand">easyCraft</strong><span className="spacer" /><button className="craft-link on-gradient" onClick={onFather}>FatherCraft</button></header>
+    <header className="topbar"><strong className="brand">easyCraft</strong><span className="app-version" data-testid="app-version" title="이 프로그램의 버전">v{__APP_VERSION__}</span><span className="spacer" /><button className="craft-link on-gradient" onClick={onFather}>FatherCraft</button></header>
     <main className="home-body">
       <p className="home-status" role="status">{status}</p>
       <h1 className="start-title">무엇을 만들까요?</h1>

@@ -109,8 +109,15 @@ test('인터넷에서 찾기: 처음에는 안내 창을 보이고, 정해진 �
   page.on('request', request => { if (!/^(http:\/\/127\.0\.0\.1:\d+\/|blob:|data:)/.test(request.url())) outside.push(request.url()); });
   await editor(page, false);
   const words = page.getByRole('searchbox', { name: '인터넷 검색어' });
+  // 찾을 말 없이 누르면 새 탭을 열지 않고 검색 칸으로 데려간다(빨간 테두리, 칸 아래 안내). 글씨를 쓰면 안내가 사라진다.
   await page.getByRole('button', { name: '인터넷에서 찾기' }).click();
-  await expect(status(page)).toHaveText('찾을 말을 써 주세요.');
+  await expect(words).toBeFocused();
+  await expect(words).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('찾을 말을 먼저 써 주세요.')).toBeVisible();
+  expect(context.pages()).toHaveLength(1);
+  await words.fill('웃긴');
+  await expect(page.getByText('찾을 말을 먼저 써 주세요.')).toHaveCount(0);
+  await expect(words).toHaveAttribute('aria-invalid', 'false');
 
   await words.fill('웃긴 고양이 & 강아지 #밈');
   await page.getByRole('button', { name: '인터넷에서 찾기' }).click();
