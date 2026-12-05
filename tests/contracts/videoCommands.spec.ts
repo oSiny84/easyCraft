@@ -8,7 +8,7 @@ import { estimateVideoBytes } from '../../src/state/videoStore';
 import { clock, nextId } from './helpers';
 import { caption, catalog, lastOverlay, mediaA, mediaB, meme, runVideo, sound, startVideo, twoClips, videoContent } from './videoHelpers';
 
-// 영상 계약 §4·§5: 명령 21개의 실행 → 취소 → 다시 실행, 겹침 요소 따라가기, 동시 밈 수, 검사.
+// 영상 계약 §4·§5: 명령 23개의 실행 → 취소 → 다시 실행, 겹침 요소 따라가기, 동시 밈 수, 검사.
 
 type Make = (project: VideoProject) => VideoCommand;
 const clipId = (p: VideoProject, index = 0) => p.clips[index].id;
@@ -33,6 +33,8 @@ const everyCommand: Record<string, Make> = {
   reorderClip: p => ({ type: 'reorderClip', clipId: clipId(p), toIndex: 1 }),
   setClipMuted: p => ({ type: 'setClipMuted', clipId: clipId(p), muted: true }),
   setClipSpeed: p => ({ type: 'setClipSpeed', clipId: clipId(p), speed: 2 }),
+  setClipFit: p => ({ type: 'setClipFit', clipId: clipId(p), fit: 'cover' }),
+  duplicateClip: p => ({ type: 'duplicateClip', clipId: clipId(p) }),
   addCaption: () => caption(8000, 3000, '새 자막'),
   updateCaption: p => ({ type: 'updateCaption', overlayId: overlayId(p), text: '바뀐 자막', color: '#ff0000' }),
   addMeme: () => meme('cat-hop', 10_000),
@@ -48,7 +50,7 @@ const everyCommand: Record<string, Make> = {
   setSoundVolume: p => ({ type: 'setSoundVolume', overlayId: overlayId(p, 3), volume: 0.5 }),
 };
 
-test('명령 목록이 계약의 21개와 같다', () => expect(Object.keys(everyCommand).length).toBe(21));
+test('명령 목록이 계약의 23개와 같다', () => expect(Object.keys(everyCommand).length).toBe(23));
 
 for (const [name, make] of Object.entries(everyCommand)) test(`${name}: 실행 → 취소 → 다시 실행`, () => {
   const store = prepared();

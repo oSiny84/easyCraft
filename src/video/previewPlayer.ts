@@ -4,8 +4,8 @@
 // 자막·밈은 영상 프레임을 그린 뒤 painter(compose.ts drawOverlays를 쓰는 화면 쪽 함수)가 같은 캔버스에 겹친다.
 import { clipSpeed, clipStarts, locate, totalMs } from '../domain/timeline';
 import { CANVAS } from '../domain/videoLimits';
-import type { Clip, VideoProject } from '../domain/videoTypes';
-import { drawContain } from './compose';
+import type { Clip, ClipFit, VideoProject } from '../domain/videoTypes';
+import { drawFrame } from './compose';
 import { readMedia } from './mediaStore';
 import { DRIFT_MS, newSync, trackSync, type SyncState } from './previewSync';
 
@@ -165,14 +165,23 @@ export class PreviewPlayer {
     if (video.playbackRate !== speed) video.playbackRate = speed;
   }
 
+  // 그리는 <video>가 실린 조각의 화면 맞춤. 조각이 바뀌는 순간에는 재생 시각의 조각과 그리는 <video>가 다를 수 있어 슬롯의 조각을 먼저 본다.
+  // 문서가 바뀌어 슬롯을 비운 동안에는 재생 시각의 조각을 쓴다.
+  private fitOf(video: HTMLVideoElement): ClipFit {
+    const clips = this.project.clips;
+    const slot = this.slots.find(item => item.video === video);
+    const clip = clips.find(item => item.id === slot?.clipId) ?? locate(clips, Math.min(this.time, totalMs(clips) - 1))?.clip;
+    return clip?.fit ?? 'contain';
+  }
+
   private draw(video: HTMLVideoElement | null) {
     this.lastVideo = video;
     const ctx = this.canvas.getContext('2d')!;
     const { width, height } = this.canvas;
-    // 비율을 유지한 채 캔버스 안에 들어가도록 맞춘다(contain, 계약 §3).
+    // 비율을 유지한 채 조각의 맞춤대로 그린다(다 보이게 contain 또는 꽉 채우기 cover, 계약 §3).
     const ready = video && video.readyState >= 2 && video.videoWidth;
     if (ready) {
-      drawContain(ctx, video, video.videoWidth, video.videoHeight, width, height);
+      drawFrame(ctx, video, video.videoWidth, video.videoHeight, width, height, this.fitOf(video));
       if (this.held.width !== width || this.held.height !== height) { this.held.width = width; this.held.height = height; }
       this.held.getContext('2d')!.drawImage(this.canvas, 0, 0);
       this.heldFrame = true;
@@ -181,7 +190,7 @@ export class PreviewPlayer {
       ctx.drawImage(this.held, 0, 0);
     } else {
       this.heldFrame = false;
-      drawContain(ctx, null, 0, 0, width, height);
+      drawFrame(ctx, null, 0, 0, width, height, 'contain');
     }
     if (totalMs(this.project.clips) > 0) this.painter?.(ctx, Math.floor(Math.min(this.time, totalMs(this.project.clips) - 1)), this.playing);
   }

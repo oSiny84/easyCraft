@@ -27,6 +27,20 @@ export function locate(clips: readonly Clip[], t: number): { index: number; clip
   return null;
 }
 
+// 프레임 k의 작품 시각(계약 §3): floor(k × 1,000,000 / fps) / 1000 ms.
+export const frameTime = (k: number, fps: number) => Math.floor((k * 1_000_000) / fps) / 1000;
+
+// 한 장면씩 옮기기(2026-12-05): 재생 시각 timeMs가 속한 프레임에서 delta 프레임만큼 옮긴 프레임의 시각.
+// 첫 프레임과 마지막 프레임(시각이 total보다 작은 마지막 프레임) 밖으로 나가지 않는다. total이 0이면 0이다.
+export function stepFrame(timeMs: number, delta: number, fps: number, total: number): number {
+  if (total <= 0) return 0;
+  const last = Math.ceil((total * fps) / 1000) - 1;
+  // frameTime은 k × 1000 / fps보다 최대 0.001ms 작으므로 그만큼 더해 지금 프레임 번호를 구한다.
+  // 끝까지 재생해 시각이 total이면 화면에는 마지막 프레임이 보이므로 마지막 프레임에서 센다.
+  const now = Math.min(last, Math.floor(((Math.max(0, timeMs) + 0.001) * fps) / 1000));
+  return frameTime(Math.max(0, Math.min(last, now + delta)), fps);
+}
+
 // 영상 프레임률을 작품 fps로 바꾼다: 40 이하가 될 때까지 절반으로 줄이고 24·25·30 중 가장 가까운 값으로(60→30, 29.97→30, 23.976→24).
 export function normalizeFps(fps: number): VideoFps {
   let value = Number.isFinite(fps) && fps > 0 ? fps : 30;

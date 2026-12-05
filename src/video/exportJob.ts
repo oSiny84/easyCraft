@@ -9,7 +9,7 @@ import type { ErrorCode } from '../domain/types';
 import { clipLength, clipSpeed, clipStarts, frameAtOrBefore, locate, memeTime, totalMs } from '../domain/timeline';
 import { CANVAS } from '../domain/videoLimits';
 import type { MemeOverlay, VideoProject } from '../domain/videoTypes';
-import { drawOverlays, isVisible, type CaptionImage } from './compose';
+import { drawOverlays, frameRect, isVisible, type CaptionImage } from './compose';
 import { AudioReader, LoopReader, MIX_RATE } from './audioMix';
 import { directory, readMedia } from './mediaStore';
 
@@ -232,9 +232,10 @@ export async function runExport(request: ExportRequest, isCancelled: () => boole
       }
       const step = await clipFrames!.next();
       if (!step.done && step.value) { shown?.close(); shown = step.value; }
-      // 조각 프레임을 비율을 지켜 가운데에 맞추고(contain) 남는 곳은 검은색이다(계약 §3). 회전은 VideoSample.draw가 적용한다.
+      // 조각 프레임을 비율을 지켜 가운데에 맞춘다(계약 §3). 다 보이게(contain)면 남는 곳이 검은색이고, 꽉 채우기(cover)면 넘친 부분이 잘린다.
+      // 미리보기와 같은 frameRect를 쓴다. 회전은 VideoSample.draw가 적용한다.
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width, height);
-      if (shown) { const fit = Math.min(width / shown.displayWidth, height / shown.displayHeight); const w = shown.displayWidth * fit, h = shown.displayHeight * fit; shown.draw(ctx, (width - w) / 2, (height - h) / 2, w, h); }
+      if (shown) { const box = frameRect(shown.displayWidth, shown.displayHeight, width, height, at.clip.fit ?? 'contain'); shown.draw(ctx, box.x, box.y, box.w, box.h); }
       // 보이는 밈의 그림을 먼저 준비한다(그리기 함수는 동기다).
       prepared.clear();
       for (const meme of memeOverlays) {

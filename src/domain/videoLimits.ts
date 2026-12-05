@@ -1,5 +1,5 @@
 // 영상 계약 §5의 초기 상한. 슬라이드 LIMITS와 따로 둔다(캔버스 크기·자막 글자 수가 다르다). 글꼴·크기·줄 간격·색은 LIMITS를 참조한다.
-import type { ClipSpeed, MediaMime, Orientation, SoundVolume, VideoFps, Volume } from './videoTypes';
+import type { Backdrop, ClipFit, ClipSpeed, MediaMime, Orientation, SoundVolume, VideoFps, Volume } from './videoTypes';
 
 const MiB = 1024 * 1024, GiB = 1024 * MiB;
 export const VIDEO_LIMITS = {
@@ -31,6 +31,12 @@ export const SOUND_VOLUMES: readonly SoundVolume[] = [0.5, 1];
 // 사용자 소리를 저장하는 형식(48kHz 16비트 PCM WAV).
 export const SOUND_RATE = 48000;
 export const CLIP_SPEEDS: readonly ClipSpeed[] = [0.5, 1, 1.5, 2, 4];
+export const CLIP_FITS: readonly ClipFit[] = ['contain', 'cover'];
+export const BACKDROPS: readonly Backdrop[] = ['none', 'band', 'outline'];
+// YouTube는 3분 이하이고 정사각형이거나 세로인 영상만 쇼츠로 분류한다(2024-10-15 이후 올린 영상, YouTube 도움말).
+// 만들기를 막는 상한이 아니라 안내 기준이다. 세로 작품이 이 길이를 넘으면 편집 화면과 내보내기 결과 창에서 알려 준다.
+export const SHORTS_MAX_MS = 180_000;
+export const tooLongForShorts = (orientation: Orientation, totalMs: number) => orientation === 'portrait' && totalMs > SHORTS_MAX_MS;
 export const MEDIA_MIMES: readonly MediaMime[] = ['video/mp4', 'video/quicktime', 'video/webm'];
 export const VIDEO_SCHEMA_VERSION = 1;
 export const DEFAULT_AUDIO = { originalVolume: 1, musicId: null, musicVolume: 0.5 } as const;

@@ -8,10 +8,14 @@ export type Volume = 0 | 0.5 | 1;
 // 조각 재생 속도. 1배는 저장하지 않는다(speed가 없으면 1배, 계약 §2).
 export type ClipSpeed = 0.5 | 1 | 1.5 | 2 | 4;
 // 원본 영상 안의 구간. 작품 안 시작 시각은 앞 조각 길이의 합으로 계산하고 저장하지 않는다.
-export type Clip = { id: string; mediaId: string; inMs: number; outMs: number; muted: boolean; speed?: ClipSpeed };
+// fit(2026-12-05): 조각을 화면에 맞추는 방법. 없으면 다 보이게 맞추고(contain, 남는 곳은 검정), 'cover'면 화면을 꽉 채우고 넘치는 쪽을 자른다.
+// 'contain'은 저장하지 않는다(speed의 1배와 같은 규칙. 꽉 채우기를 쓰지 않은 작품은 앞 버전도 연다).
+export type ClipFit = 'contain' | 'cover';
+export type Clip = { id: string; mediaId: string; inMs: number; outMs: number; muted: boolean; speed?: ClipSpeed; fit?: 'cover' };
 
 type OverlayBase = { id: string; startMs: number; durationMs: number; x: number; y: number; width: number };
-export type Backdrop = 'none' | 'band';
+// 자막 배경: 없음, 반투명 띠, 글씨 테두리(2026-12-05. 테두리를 쓴 작품은 앞 버전에서 열리지 않는다).
+export type Backdrop = 'none' | 'band' | 'outline';
 export type CaptionOverlay = OverlayBase & {
   type: 'caption'; text: string; fontId: string; fontSize: number; bold: boolean; color: string; align: TextAlign; lineHeight: number; backdrop: Backdrop;
 };

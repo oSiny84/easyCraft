@@ -1,12 +1,12 @@
-// 영상 계약 §4의 편집 명령 21개. 입력을 검사한 뒤 새 내용을 만들고, 바뀌지 않은 부분은 이전 객체를 그대로 공유한다.
+// 영상 계약 §4의 편집 명령 23개. 입력을 검사한 뒤 새 내용을 만들고, 바뀌지 않은 부분은 이전 객체를 그대로 공유한다.
 // 결과 내용은 checkVideoContent를 통과해야 하며 잘못된 요청은 부분 적용하지 않는다. DOM에 의존하지 않는다.
 import { codePoints, isBlankText, normalizeColor, normalizeText } from '../domain/validate';
 import { fail, type Failure, type TextAlign } from '../domain/types';
 import { clipLength, clipStarts, locate, memeLimit, normalizeFps, totalMs, workOffset } from '../domain/timeline';
-import { CANVAS, CLIP_SPEEDS, VIDEO_LIMITS } from '../domain/videoLimits';
+import { CANVAS, CLIP_FITS, CLIP_SPEEDS, VIDEO_LIMITS } from '../domain/videoLimits';
 import { checkMedia, checkUserMeme, checkUserSound, checkVideoContent, overlayBounds } from '../domain/videoValidate';
 import { DEFAULT_LENGTH_LIMIT_MS, growsPast, limitsFor, tooBigMedia, tooBigTotal, tooLongMedia, tooLongWork, type LengthLimit } from '../domain/videoLength';
-import type { AudioSettings, Backdrop, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeKind, MemeOverlay, Overlay, SoundOverlay, SoundVolume, UserMeme, UserSound, VideoFocus, VideoProjectContent, VisualOverlay } from '../domain/videoTypes';
+import type { AudioSettings, Backdrop, BuiltinCatalog, CaptionOverlay, Clip, ClipFit, ClipSpeed, Media, MemeKind, MemeOverlay, Overlay, SoundOverlay, SoundVolume, UserMeme, UserSound, VideoFocus, VideoProjectContent, VisualOverlay } from '../domain/videoTypes';
 
 type CaptionStyle = { fontId: string; fontSize: number; bold: boolean; color: string; align: TextAlign; lineHeight: number; backdrop: Backdrop };
 
@@ -20,6 +20,10 @@ export type VideoCommand =
   | { type: 'reorderClip'; clipId: string; toIndex: number }
   | { type: 'setClipMuted'; clipId: string; muted: boolean }
   | { type: 'setClipSpeed'; clipId: string; speed: ClipSpeed }
+  // 화면 꽉 채우기(2026-12-05): 'cover'면 조각이 화면을 가득 채우고 넘치는 쪽이 잘린다. 'contain'으로 바꾸면 fit 필드를 지운다.
+  | { type: 'setClipFit'; clipId: string; fit: ClipFit }
+  // 조각 복제(2026-12-05): 같은 조각(빠르기·소리 끄기·화면 맞춤 포함)을 새 id로 바로 뒤에 넣는다. 자막·밈은 복제하지 않는다.
+  | { type: 'duplicateClip'; clipId: string }
   | ({ type: 'addCaption'; text: string; x: number; y: number; width: number; startMs: number; durationMs: number } & CaptionStyle)
   | ({ type: 'updateCaption'; overlayId: string; text?: string; width?: number } & Partial<CaptionStyle>)
   // 사용자 밈은 userMeme을 함께 넘겨 같은 명령에서 등록한다(addClip의 media와 같다). 바이트는 이미 저장소(OPFS memes/)에 있어야 한다.
@@ -223,6 +227,29 @@ export function applyVideoCommand(content: VideoProjectContent, command: VideoCo
       const before = totalMs(content.clips);
       if (longer(before, before - clipLength(clip) + clipLength(next))) return fail('LIMIT_EXCEEDED', tooLongWork(lengthLimit));
       return withClips(content, content.clips.map(item => item === clip ? next : item), clipFocus(clip.id), catalog);
+    }
+    case 'setClipFit': {
+      const index = clipIndex(command.clipId);
+      if (index < 0) return noClip();
+      const clip = content.clips[index];
+      if (!CLIP_FITS.includes(command.fit)) return invalid('조각 화면 맞춤 값이 올바르지 않아요.');
+      if ((clip.fit ?? 'contain') === command.fit) return unchanged(content, clipFocus(clip.id));
+      // 다 보이게(contain)는 fit을 저장하지 않는다(계약 §2). 길이가 바뀌지 않으므로 겹침 요소는 그대로다.
+      const { fit: _old, ...rest } = clip;
+      const next: Clip = command.fit === 'cover' ? { ...rest, fit: 'cover' } : rest;
+      return finish({ ...content, clips: content.clips.map(item => item === clip ? next : item) }, clipFocus(clip.id), catalog);
+    }
+    case 'duplicateClip': {
+      const index = clipIndex(command.clipId);
+      if (index < 0) return noClip();
+      const clip = content.clips[index];
+      if (content.clips.length + 1 > VIDEO_LIMITS.clips) return fail('LIMIT_EXCEEDED', '영상 조각을 더 넣을 수 없어요.');
+      const before = totalMs(content.clips);
+      if (longer(before, before + clipLength(clip))) return fail('LIMIT_EXCEEDED', tooLongWork(lengthLimit));
+      const copy: Clip = { ...clip, id: context.newId() };
+      const clips = [...content.clips]; clips.splice(index + 1, 0, copy);
+      // 겹침 요소는 (조각 id, 원본 시각)을 따라간다: 원래 조각 위의 것은 제자리에 남고, 뒤쪽 조각의 것은 복제한 길이만큼 밀린다.
+      return withClips(content, clips, clipFocus(copy.id), catalog);
     }
     case 'addCaption': {
       if (!content.clips.length) return invalid('영상을 먼저 넣어 주세요.');

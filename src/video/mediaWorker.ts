@@ -11,6 +11,7 @@ import { limitsFor, tooLongMedia, type LengthLimit } from '../domain/videoLength
 import type { Media, UserSound } from '../domain/videoTypes';
 import { createMediaHasher, HASH_CHUNK_BYTES } from '../storage/mediaHash';
 import { runAnimationExport, type AnimationExportRequest, type AnimationFrameMessage, type AnimationNeedFrame } from './animationJob';
+import { frameRect } from './compose';
 import { ExportStop, runExport, type ExportDone, type ExportProgress, type ExportRequest } from './exportJob';
 import { directory } from './mediaStore';
 import { documentMime, sniffContainer } from './sniff';
@@ -112,9 +113,9 @@ async function firstFrame(file: Blob, landscape: boolean): Promise<Blob | null> 
     const [width, height] = landscape ? [320, 180] : [180, 320];
     const canvas = new OffscreenCanvas(width, height); const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width, height);
-    const fit = Math.min(width / sample.displayWidth, height / sample.displayHeight);
-    const w = sample.displayWidth * fit, h = sample.displayHeight * fit;
-    sample.draw(ctx, (width - w) / 2, (height - h) / 2, w, h); sample.close();
+    // 영상 패널의 그림은 넣은 영상 자체를 보여 주므로 항상 다 보이게 맞춘다.
+    const box = frameRect(sample.displayWidth, sample.displayHeight, width, height, 'contain');
+    sample.draw(ctx, box.x, box.y, box.w, box.h); sample.close();
     return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
   } catch { return null; }
   finally { input.dispose(); }

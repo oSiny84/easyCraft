@@ -32,6 +32,10 @@
 | 소리 파일 가져오기·내 효과음(2026-12-04 2단계) | VideoProject.soundManifest(UserSound), SoundOverlay.soundId(64자리 hex) | addSound(userSound) | 소리 도구 `파일에서 가져오기`, 끌어놓기, 내 효과음 카드(넣기·들어 보기·지우기) | §6 소리 가져오기, §8 startMs에 1회 × volume |
 | 효과음 따로 넣기(2026-12-04 추가) | SoundOverlay(soundId, volume) | addSound, setSoundVolume, setOverlayTime(시작만), deleteOverlay | 소리 도구 효과음 칸 카드(재생 막대 위치에 넣기), 들어 보기, 타임라인 막대 끌기, 크기 2단계, 지금부터 | §3 효과음 시간 규칙, §8 startMs에 1회 × volume |
 | 조각 빠르기(2026-11-10 추가) | Clip.speed | setClipSpeed | 조각 설정 줄의 빠르기 고르기(0.5·1·1.5·2·4배) | §3 작품 시각, §8 미리보기 재생 속도·출력 소리 다시 표본화 |
+| 화면 꽉 채우기(2026-12-05 추가) | Clip.fit | setClipFit | 조각 설정 줄의 `꽉 채우기` 단추 | §3 영상 조각의 화면 맞춤, §8 미리보기와 출력이 같은 `frameRect` |
+| 조각 복제(2026-12-05 추가) | (필드 없음) | duplicateClip | 조각 설정 줄의 복제 단추 | §4 겹침 요소 따라가기 |
+| 자막 테두리(2026-12-05 추가) | CaptionOverlay.backdrop = 'outline' | addCaption, updateCaption | `테두리 자막 추가`, 설정 줄의 `테두리` 단추 | §3 자막 그림 |
+| 한 장면씩 옮기기·쇼츠 길이 안내(2026-12-05 추가) | (문서 아님) | — | 재생 단추 양옆의 단추와 ←/→(Shift와 함께는 1초). 세로 작품이 3분을 넘으면 `쇼츠는 3분까지예요` | §3 프레임 시각 |
 | 원본 소리·배경음악 | Clip.muted, AudioSettings | setClipMuted, setAudio | 조각 소리 켜기/끄기, 원본 크기 3단계, 음악 카드·크기 | §8 소리 섞기 |
 | 미리보기 | (문서 아님) | — | 재생·일시정지·재생 막대 끌기 | §8 미리보기 허용 오차 |
 | 작품 저장·다시 열기 | VideoProject 전체, VideoProjectSummary | — | 자동 저장, 작품 목록 | §6 |
@@ -49,9 +53,9 @@
 | VideoProject | schemaVersion=1, kind='video', id, title, revision, createdAt, updatedAt, orientation, fps, clips, overlays, audio, mediaManifest, memeManifest(선택, 2026-12-04) |
 | orientation | 'landscape'(논리 1280×720, 출력 1920×1080) 또는 'portrait'(논리 720×1280, 출력 1080×1920). 새 작품을 만들 때 고른다(`새 작품` → 가로 영상 = 'landscape', 쇼츠 = 'portrait', `src/video/NewVideoDialog.tsx`). 그 뒤로 어떤 명령도 바꾸지 않는다. 방향이 다른 영상은 contain으로 맞추고 여백은 검은색이다(§3). 2026-11-22 사용자 요청(아이가 쇼츠로 편집하는 곳을 찾지 못함)으로 바꿨다. 그 전에는 새 작품이 'landscape'이고 clips가 비어 있을 때 addClip이 첫 영상의 표시 크기로 정했다. 필드와 값은 그대로라 schemaVersion 1을 유지하고 v0.0.5와 서로 열린다. 다만 v0.0.5는 이 판에서 만든 빈 작품에 첫 영상을 넣으면 옛 규칙대로 방향을 다시 정한다(v0.0.5 코드 기준, 실행해 보지 않음) |
 | fps | 24·25·30 중 하나. 새 작품은 30. clips가 비어 있을 때 addClip이 첫 영상에서 정한다. 영상 프레임률 f가 40보다 크면 40 이하가 될 때까지 절반으로 줄이고(60→30, 50→25, 120→30), 24·25·30 중 가장 가까운 값으로 반올림한다(23.976→24, 29.97→30). 그 뒤 추가하는 조각은 바꾸지 않는다 |
-| Clip | id, mediaId, inMs, outMs, muted, speed(선택). speed는 0.5·1.5·2·4 중 하나이고 **1배는 저장하지 않는다**(필드가 없으면 1배, `speed: 1`은 검사에서 거부). 2026-11-10 사용자 요청으로 추가했으며 schemaVersion은 1을 유지한다: speed가 없는 문서는 이전과 같고, speed를 쓴 문서는 v0.0.3 이하가 알 수 없는 값으로 거부한다. inMs·outMs는 원본 영상 안의 구간(정수 ms, 0 ≤ inMs < outMs ≤ Media.durationMs). muted 기본 false. clips 배열 순서가 재생 순서다. 조각의 작품 안 시작 시각은 앞 조각 길이의 합으로 계산하고 저장하지 않는다 |
+| Clip | id, mediaId, inMs, outMs, muted, speed(선택), fit(선택). fit은 'cover'(화면 꽉 채우기) 하나뿐이고 **다 보이게(contain)는 저장하지 않는다**(필드가 없으면 contain, `fit: 'contain'`은 검사에서 거부). 2026-12-05 사용자 요청으로 추가했으며 schemaVersion은 1을 유지한다: fit이 없는 문서는 이전과 같고, fit을 쓴 문서는 v0.0.8 이하가 알 수 없는 값으로 거부한다. speed는 0.5·1.5·2·4 중 하나이고 **1배는 저장하지 않는다**(필드가 없으면 1배, `speed: 1`은 검사에서 거부). 2026-11-10 사용자 요청으로 추가했으며 schemaVersion은 1을 유지한다: speed가 없는 문서는 이전과 같고, speed를 쓴 문서는 v0.0.3 이하가 알 수 없는 값으로 거부한다. inMs·outMs는 원본 영상 안의 구간(정수 ms, 0 ≤ inMs < outMs ≤ Media.durationMs). muted 기본 false. clips 배열 순서가 재생 순서다. 조각의 작품 안 시작 시각은 앞 조각 길이의 합으로 계산하고 저장하지 않는다 |
 | Overlay 공통 | id, type('caption'·'meme'·'sound'), startMs, durationMs. 자막·밈은 x, y, width를 더 갖는다. startMs·durationMs는 작품 시각의 정수 ms. overlays 배열 순서가 뒤→앞 그리기 순서다(자막·밈·효과음을 한 배열에 두고, 효과음은 그리지 않는다) |
-| CaptionOverlay | 공통 + text, fontId, fontSize, bold, color, align, lineHeight, backdrop('none' 또는 'band'). 높이는 저장하지 않고 layoutText로 계산한다(슬라이드 TextElement와 같다) |
+| CaptionOverlay | 공통 + text, fontId, fontSize, bold, color, align, lineHeight, backdrop('none'·'band'·'outline'. 'outline'은 글씨 테두리로 2026-12-05에 추가했고, 쓴 문서는 v0.0.8 이하가 거부한다). 높이는 저장하지 않고 layoutText로 계산한다(슬라이드 TextElement와 같다) |
 | MemeOverlay | 공통 + height, memeId, memeKind('sticker' 또는 'clip'), soundOn(기본 true). memeKind는 내장 목록(사용자 밈은 memeManifest 항목)의 kind를 복사한 값이며 검사에서 일치해야 한다. 밈 검사는 내장 목록을 먼저 보고, 없으면 그 작품의 memeManifest를 본다. 반복 여부는 저장하지 않는다(항상 반복, §3) |
 | SoundOverlay(2026-12-04) | id, type='sound', startMs, durationMs, soundId(내장 효과음 ID 또는 사용자 소리 ID. 64자리 hex면 soundManifest에서, 아니면 내장 목록에서 찾는다), volume(0.5 또는 1). **좌표가 없다**(x·y·width 필드가 있으면 거부). durationMs는 그 소리의 길이와 같아야 한다. 화면에 그리지 않고 화면에서 고르지 않으며 타임라인 막대로만 고른다. 효과음 요소를 쓰지 않은 작품은 문서 모양이 전과 같다. 쓴 작품은 v0.0.8 이하에서 "알 수 없는 자막·밈 종류예요"로 열리지 않는다(schemaVersion 1 유지, RELEASE.md 되돌리기 절) |
 | AudioSettings | originalVolume(0, 0.5, 1 중 하나. 기본 1), musicId(내장 음악 ID 또는 null. 기본 null), musicVolume(0, 0.5, 1 중 하나. 기본 0.5) |
@@ -94,7 +98,7 @@
 
 논리 좌표계는 orientation에 따라 1280×720 또는 720×1280이다. 화면 좌표 → 논리 좌표 변환, 손잡이에서 논리 크기를 직접 계산하는 규칙, 요소를 화면 밖으로 완전히 밀어낼 수 없다는 규칙은 슬라이드 계약 §3과 같다. 출력은 논리 좌표 × 1.5다. `geometry.ts`·`SelectionLayer`·`validate.ts`가 `LIMITS.slideWidth/Height`를 직접 읽는 부분은 캔버스 크기를 인자로 받게 바꾸고(V3에서는 영상 검사를 따로 `videoValidate.ts`에 두었고, 화면 쪽 `geometry.ts`·`SelectionLayer`는 쓰는 화면이 생기는 V5로 미뤘다. §9), 슬라이드 쪽은 지금 값으로 호출해 동작이 바뀌지 않아야 한다.
 
-영상 조각은 좌표를 갖지 않는다. 조각 프레임은 비율을 유지한 채 논리 캔버스 안에 **들어가도록 맞춘다(contain)**. 캔버스보다 작으면 키우고 크면 줄이며 남는 곳은 검은색이다. 기획안 §7의 "원본이 더 작으면 늘리지 않는다"는 720p 영상이 1080p 출력 가운데에 작게 보이게 되어 바꿨다(§10).
+영상 조각은 좌표를 갖지 않는다. 조각 프레임은 비율을 유지한 채 논리 캔버스 안에 **들어가도록 맞춘다(contain)**. 캔버스보다 작으면 키우고 크면 줄이며 남는 곳은 검은색이다. 기획안 §7의 "원본이 더 작으면 늘리지 않는다"는 720p 영상이 1080p 출력 가운데에 작게 보이게 되어 바꿨다(§10). **조각의 fit이 'cover'면(2026-12-05)** 비율을 유지한 채 캔버스를 **가득 덮도록 맞추고**(배율 = max(가로 비, 세로 비)) 가운데를 기준으로 넘친 부분을 자른다. 1920×1080 영상을 세로 캔버스 720×1280에 넣으면 contain은 720×405(화면 높이의 32%), cover는 2275.6×1280으로 그려져 원본 가운데 32% 폭만 보인다. 계산은 `src/video/compose.ts`의 `frameRect` 하나이고 미리보기·출력·작품 목록 그림이 함께 쓴다. 타임라인 조각 그림과 영상 패널 그림은 넣은 영상 자체를 보여 주므로 항상 contain이다. 새 영상은 contain으로 들어간다(자동으로 꽉 채우지 않는다. 사용자가 고르지 않았는데 앞 버전에서 열리지 않는 작품이 되기 때문이다).
 
 ### 자막
 
@@ -105,6 +109,7 @@
 | 새 자막 기본값 | fontId 'sans-ko', fontSize 48, bold true, color '#FFFFFF', align 'center', lineHeight 1.3, backdrop 'band'. 가로 작품: width 960, x 160, y 540. 세로 작품: width 600, x 60, y 1000. startMs는 재생 막대 시각, durationMs 3000 |
 | 스타일 예시 3개(자막 패널) | 보통(위 기본값), 크게(fontSize 72, width 1120·x 80 / 세로 660·x 30), 띠 없음(기본값에 backdrop 'none'). 기획안의 '말풍선'은 backdrop 종류를 늘려야 해서 첫 버전에서 뺐다(§10) |
 | 반투명 띠(backdrop 'band') | 글씨 전체 영역(layoutText 높이 × width)에 논리 8px 여백을 더한 사각형, 모서리 반지름 8, 색 rgba(0,0,0,0.5). 띠는 자막 상자 좌표에 포함되지 않으며 여백만큼 캔버스 밖으로 나갈 수 있다 |
+| 글씨 테두리(backdrop 'outline', 2026-12-05) | 띠 없이 글씨 둘레에 선을 그린다. 굵기는 글자 크기의 0.16배(최소 4, 논리 px), 모서리는 둥글게, 색은 글씨가 밝으면(0.299R + 0.587G + 0.114B ≥ 127.5) 검정, 어두우면 흰색. 모든 줄의 테두리를 먼저 그리고 글씨를 그 위에 채운다. 굵기의 절반이 글자 밖으로 나가므로 자막 그림의 여백은 max(8, ceil(굵기 ÷ 2) + 1)이다(`src/video/captionImage.ts` `captionPad`). 띠와 함께 쓰지 않는다 |
 | 보이는 시간 | 1,000~60,000ms. UI의 −/+는 1,000ms 단위이고 끌기는 100ms 단위로 반올림한다. UI는 영상 끝을 넘지 않게 먼저 줄이고 안내하며, 명령은 넘는 값을 INVALID_VALUE로 거부한다 |
 | 손잡이 | 좌우 손잡이는 width만, 모서리는 width와 fontSize를 같은 비율로(슬라이드와 같다) |
 
@@ -131,6 +136,8 @@ dispatch(projectId, expectedRevision, command)의 성공·실패 형태, revisio
 | reorderClip | clipId, toIndex | 범위 밖 인덱스 | 이동 1회 |
 | setClipMuted | clipId, muted | 대상 없음 | 켜기/끄기 1회 |
 | setClipSpeed | clipId, speed(0.5·1·1.5·2·4) | 대상 없음, 단계 밖 값(INVALID_VALUE), 느리게 해 작품이 길이 한도(§5)를 넘어 길어지면 LIMIT_EXCEEDED. 1배로 바꾸면 speed 필드를 지운다 | 고르기 1회. 겹침 요소 따라가기를 적용한다 |
+| setClipFit(2026-12-05) | clipId, fit('contain'·'cover') | 대상 없음, 정해진 값이 아님(INVALID_VALUE). 'contain'으로 바꾸면 fit 필드를 지운다 | 누르기 1회. 길이가 바뀌지 않으므로 겹침 요소 따라가기는 적용하지 않는다. splitClip의 뒤쪽 조각은 fit을 물려받는다 |
+| duplicateClip(2026-12-05) | clipId | 대상 없음, 조각 수 상한, 작품 길이 한도(§5) 초과 LIMIT_EXCEEDED | 복제 1회. 같은 조각(구간·muted·speed·fit)을 새 id로 바로 뒤에 넣고 그 조각이 focus다. 겹침 요소 따라가기를 적용한다 |
 | addCaption | 자막 필드 전체(startMs·durationMs 포함) | 빈 글씨, 글자·시간·좌표·글꼴 위반, 겹침 요소 수 상한, total=0 | 첫 입력 확정 1회 |
 | updateCaption | overlayId, text / 서식 / width / backdrop | 자막 아님, 값 위반 | 편집 묶음 1회(슬라이드 updateText와 같은 묶음 규칙) |
 | addMeme | memeId, memeKind, x, y, width, height, startMs, durationMs, soundOn | 내장 목록에 없는 ID, kind 불일치, 비율 위반, 동시 밈 수 초과(LIMIT_EXCEEDED), 겹침 요소 수 상한, total=0 | 밈 1개 추가 |
@@ -149,7 +156,7 @@ dispatch(projectId, expectedRevision, command)의 성공·실패 형태, revisio
 
 새 영상의 등록은 addClip의 media로 같은 명령에서 처리하고, 되돌리면 mediaManifest 등록도 돌아간다. 바이트는 저장소에 남는다(§6). 같은 해시의 영상을 다시 넣으면 Media를 추가하지 않고 조각만 추가한다.
 
-### 겹침 요소 따라가기 (splitClip·trimClip·deleteClip·reorderClip·setClipSpeed 공통)
+### 겹침 요소 따라가기 (splitClip·trimClip·deleteClip·reorderClip·setClipSpeed·duplicateClip 공통)
 
 빠르기가 있으면 원본 시각 ↔ 작품 시각 변환에 §3의 × speed, ÷ speed(정수 ms로 반올림, 조각 끝 − 1ms를 넘지 않게)를 쓴다. 자르기의 뒤쪽 조각은 앞 조각의 speed를 그대로 가진다.
 
@@ -162,7 +169,7 @@ dispatch(projectId, expectedRevision, command)의 성공·실패 형태, revisio
 5. 밈의 동시 개수가 상한을 넘게 되면 **늦게 시작하는 밈부터** 지워 상한에 맞춘다.
 6. 요소가 지워지거나 줄어들었으면 결과에 `adjustedOverlays: number`를 넣어 UI가 "자막(밈) n개가 영상과 함께 없어졌어요"로 안내한다.
 
-durationMs는 1~4단계에서 작품 시각 길이를 그대로 유지한다(원본 프레임 길이로 바꾸지 않는다). reorderClip은 요소가 따라가므로 자막이 조각과 함께 움직인다. addClip은 끝에 붙이므로 기존 요소가 움직이지 않는다.
+durationMs는 1~4단계에서 작품 시각 길이를 그대로 유지한다(원본 프레임 길이로 바꾸지 않는다). reorderClip은 요소가 따라가므로 자막이 조각과 함께 움직인다. addClip은 끝에 붙이므로 기존 요소가 움직이지 않는다. duplicateClip의 복제본은 새 id라서 원래 조각 위 요소는 제자리에 남고, 뒤쪽 조각 위 요소만 복제한 길이만큼 밀린다. 복제본에는 요소가 따라오지 않는다.
 
 ### 취소
 
@@ -310,7 +317,7 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 |---|---|
 | 처리 위치 | Worker. 메인 화면은 진행률·취소만 맡는다. 슬라이드 계약 §8의 "worker는 쓰지 않는다"는 영상 모드에 적용하지 않는다(개정). contracts.md §8 그 문장 뒤에 "영상 모드는 video-contracts.md §8을 따른다"를 V8에서 한 문장 추가한다(슬라이드 계약의 다른 내용은 바꾸지 않는다). 같은 origin 스크립트 Worker라 현재 CSP `script-src 'self'`로 허용된다(V2 배포 형식 빌드로 확인). Mediabunny는 WASM·eval을 쓰지 않아 `'wasm-unsafe-eval'`은 필요 없다 |
 | 순서 | 입력 확정 → snapshot → 글꼴·밈 프레임·소리 준비 → 프레임 k = 0부터 §3의 식으로 조각 프레임 해독·composeFrame(scale 1.5)·`VideoEncoder` → 소리 섞기·`AudioEncoder` → 컨테이너 쓰기 → 다운로드. 출력 중 편집은 snapshot에 섞지 않는다 |
-| 해상도 | 가로 1920×1080, 세로 1080×1920. 조각은 contain으로 맞추고 여백은 검은색(§3) |
+| 해상도 | 가로 1920×1080, 세로 1080×1920. 조각은 fit대로 맞춘다: 기본은 contain이고 여백은 검은색, 'cover'는 화면을 덮고 넘친 부분을 자른다(§3). 미리보기와 같은 `frameRect`를 쓴다. 시험: 세로 작품에서 꽉 채운 가로 영상의 출력 위아래·양옆 끝이 모두 영상 가운데 색이다(`tests/e2e/videoNextFeatures.spec.ts`) |
 | 프레임률 | 작품 fps. 조각 프레임률이 달라도 §3의 "타임스탬프 s + 1ms 이하의 가장 늦은 프레임" 규칙으로 맞춘다 |
 | 형식 선택 | **쌍으로 정한다.** H.264(High, 'avc1.640028')와 AAC-LC('mp4a.40.2')가 **둘 다** `isConfigSupported()`를 통과하면 MP4. 하나라도 안 되면 파일 전체를 WebM(VP9 'vp09.00.40.08' + Opus)으로 낸다. 둘 다 안 되면 ENCODER_UNAVAILABLE. V2: 개발 PC의 Chrome·Edge·번들 Chromium 모두 MP4 조합이 통과했다(8GB PC 미측정, 잠정) |
 | MP4 배치 | Mediabunny `fastStart: 'reserve'`에 트랙별 최대 패킷 수(영상 = 프레임 수 + 2, AAC = ⌈길이 × 48000 / 1024⌉ + 64)를 준다. moov가 앞에 오고(`ftyp, moov, free, mdat`) 흘려 쓰기가 유지된다. 편집 목록은 쓰지 않는다. YouTube 권장값(moov 앞쪽, 편집 목록 없음)을 따르기 위해서다(V2) |
@@ -371,6 +378,7 @@ Media 필드는 저장소의 실제 바이트와 일치해야 한다. 열 때 by
 | 영상 길이 한도(2026-11-10 추가 요청) | 보호자가 분·시간·무제한으로 정하는 브라우저 설정. 기본 10분. 열기에는 쓰지 않고 늘리는 편집만 막는다 | §5 길이 한도 설정 |
 | 효과음 따로 넣기(2026-12-04 요청, 기본값으로 진행) | 1단계: 내장 효과음을 재생 막대 위치에 넣기, 크기 2단계, 게임 장면용 효과음 추가. 2단계(같은 날 구현): 소리 파일 가져오기와 내 효과음, 길이 상한 15초, 이름 "내 소리 n". 3단계(같은 날 구현): 새 탭으로 Pixabay 한국어 효과음 검색, 처음 한 번 안내 | §2 SoundOverlay·soundManifest, §3, §4, §5, §6 소리 가져오기, §9 |
 | 조각 빠르기(2026-11-10 추가 요청) | 0.5·1·1.5·2·4배, 조각 단위(원하는 구간은 자르기로 떼어 낸다). 원래 소리는 높이도 함께 바뀐다 | §2 Clip.speed, §3, §4 setClipSpeed, §8 |
+| 다음 기능 5가지(2026-12-05 추가 요청) | 화면 꽉 채우기(가운데 기준, 자동으로 켜지 않음), 조각 복제, 한 장면씩 옮기기, 쇼츠 길이 안내(3분, 막지 않음), 자막 테두리 글씨 | §2 Clip.fit·backdrop, §3, §4 setClipFit·duplicateClip, §8 |
 
 ### V2 측정 후 결정 (2026-11-09, 근거는 VIDEO_PHASE2_RESULTS.md)
 

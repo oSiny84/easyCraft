@@ -33,6 +33,8 @@ const PATHS: Record<string, string> = {
   sound: 'M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11',
   home: 'M4 11l8-7 8 7M6 10v10h12V10',
   pause: 'M8 5v14M16 5v14',
+  'step-back': 'M17 5l-8 7 8 7zM7 5v14',
+  'step-forward': 'M7 5l8 7-8 7zM17 5v14',
   cut: 'M6 7a3 3 0 1 0 .01 0M6 17a3 3 0 1 0 .01 0M8.5 8.5L20 19M8.5 15.5L20 5',
   animation: 'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4',
   onion: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5',

@@ -3,7 +3,7 @@ import { BOLD_FONT_IDS, FONT_IDS, LIMITS } from './limits';
 import { concurrencyProblem, totalMs } from './timeline';
 import { fail, type Failure } from './types';
 import { ASSET_ID, COLOR, ISO_DATE, UUID, codePoints, isBlankText, onlyKeys } from './validate';
-import { CANVAS, CLIP_SPEEDS, MEDIA_MIMES, SOUND_RATE, SOUND_VOLUMES, VIDEO_FPS, VIDEO_LIMITS, VIDEO_SCHEMA_VERSION, VOLUMES } from './videoLimits';
+import { BACKDROPS, CANVAS, CLIP_SPEEDS, MEDIA_MIMES, SOUND_RATE, SOUND_VOLUMES, VIDEO_FPS, VIDEO_LIMITS, VIDEO_SCHEMA_VERSION, VOLUMES } from './videoLimits';
 import type { AudioSettings, BuiltinCatalog, CaptionOverlay, Clip, ClipSpeed, Media, MemeOverlay, Overlay, SoundInfo, SoundOverlay, UserMeme, UserSound, VideoProject, VideoProjectContent, VisualOverlay } from './videoTypes';
 
 const invalid = (message: string) => fail('INVALID_VALUE', message);
@@ -44,7 +44,7 @@ export function checkUserMeme(meme: UserMeme): Failure | null {
 
 export function checkClip(clip: Clip, media: Media | undefined): Failure | null {
   if (!clip || typeof clip !== 'object') return invalid('영상 조각 형식이 올바르지 않아요.');
-  const keys = onlyKeys(clip, ['id', 'mediaId', 'inMs', 'outMs', 'muted', 'speed'], '영상 조각');
+  const keys = onlyKeys(clip, ['id', 'mediaId', 'inMs', 'outMs', 'muted', 'speed', 'fit'], '영상 조각');
   if (keys) return keys;
   if (typeof clip.id !== 'string' || !UUID.test(clip.id)) return invalid('영상 조각 ID가 올바르지 않아요.');
   if (!media) return fail('ASSET_MISSING', '영상 자료를 찾을 수 없어요.');
@@ -53,6 +53,8 @@ export function checkClip(clip: Clip, media: Media | undefined): Failure | null 
   if (typeof clip.muted !== 'boolean') return invalid('조각 소리 값이 올바르지 않아요.');
   // 1배는 저장하지 않는다(계약 §2). 다른 값은 정해진 단계만.
   if ('speed' in clip && (clip.speed === 1 || !CLIP_SPEEDS.includes(clip.speed as ClipSpeed))) return invalid('조각 빠르기 값이 올바르지 않아요.');
+  // 다 보이게(contain)는 저장하지 않는다. 필드가 있으면 'cover'뿐이다.
+  if ('fit' in clip && clip.fit !== 'cover') return invalid('조각 화면 맞춤 값이 올바르지 않아요.');
   return null;
 }
 
@@ -91,7 +93,7 @@ function checkCaption(overlay: CaptionOverlay, canvas: Canvas): Failure | null {
   if (overlay.bold && !BOLD_FONT_IDS.includes(overlay.fontId)) return invalid('이 글꼴은 굵게 할 수 없어요.');
   if (typeof overlay.color !== 'string' || !COLOR.test(overlay.color)) return invalid('색 값이 올바르지 않아요.');
   if (!['left', 'center', 'right'].includes(overlay.align)) return invalid('정렬 값이 올바르지 않아요.');
-  if (overlay.backdrop !== 'none' && overlay.backdrop !== 'band') return invalid('자막 배경 값이 올바르지 않아요.');
+  if (!BACKDROPS.includes(overlay.backdrop)) return invalid('자막 배경 값이 올바르지 않아요.');
   return checkPosition(overlay, canvas);
 }
 

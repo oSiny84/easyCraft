@@ -223,6 +223,9 @@ body.dragging-element, body.dragging-element * { cursor: grabbing !important; us
 .play-button { width: 48px; min-height: 40px; height: 40px; padding: 0; border-radius: 20px; background: var(--accent); color: #fff; }
 .play-button:hover:not(:disabled) { background: #6d28d9; }
 .player-time { font-variant-numeric: tabular-nums; font-size: 15px; }
+/* 한 장면씩 옮기기 단추와 쇼츠 길이 안내(2026-12-05). */
+.step-button { width: 40px; min-height: 40px; height: 40px; padding: 0; border-radius: 20px; }
+.shorts-notice { padding: 4px 10px; border-radius: 999px; background: #fff4e5; color: #9a4a00; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .player-note { margin-left: auto; color: var(--muted); font-size: 13px; }
 .import-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .import-progress button { min-height: 32px; height: 32px; }
@@ -275,7 +278,9 @@ body.dragging-element, body.dragging-element * { cursor: grabbing !important; us
 .overlay-surface .handle { z-index: 2; }
 .caption-presets { display: flex; flex-direction: column; gap: 8px; }
 .time-control { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
-.time-control span { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+/* 설정 줄에 테두리 단추가 더해져(2026-12-05) 1440 폭 창에서 맨 끝의 지우기 단추가 밀려 나가지 않게 줄였다: 보이는 시간 칸 64 → 36, 띠·테두리 단추는 좁게. */
+.time-control span { min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+.selection-bar > button.tight { min-width: 36px; padding: 0 6px; }
 
 /* 밈·소리 패널(영상 V6) */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }

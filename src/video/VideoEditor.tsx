@@ -10,9 +10,9 @@ import { ToolRail, type Tool } from '../app/ToolRail';
 import { TextControls, type TextStylePatch } from '../editor/SelectionBar';
 import { TextEditor, type TextEditorHandle } from '../editor/TextEditor';
 import type { VideoCommand } from '../commands/videoApply';
-import { clipLength, clipStarts, locate, totalMs } from '../domain/timeline';
-import { CANVAS, CLIP_SPEEDS, VIDEO_LIMITS } from '../domain/videoLimits';
-import type { AudioSettings, CaptionOverlay, ClipSpeed, Media, MemeKind, MemeOverlay, Overlay, SoundVolume, UserMeme, VideoProject } from '../domain/videoTypes';
+import { clipLength, clipStarts, locate, stepFrame, totalMs } from '../domain/timeline';
+import { CANVAS, CLIP_SPEEDS, tooLongForShorts, VIDEO_LIMITS } from '../domain/videoLimits';
+import type { AudioSettings, Backdrop, CaptionOverlay, ClipSpeed, Media, MemeKind, MemeOverlay, Overlay, SoundVolume, UserMeme, VideoProject } from '../domain/videoTypes';
 import { centeredAt, toLogical, type Point } from '../editor/geometry';
 import { layoutText } from '../rendering/text/layoutText';
 import { createAutosave, type Autosave, type SaveState } from '../state/autosave';
@@ -40,7 +40,7 @@ import { listLibrary, removeFromLibrary, type LibraryMeme } from './memeLibrary'
 import { importUserMeme, USER_MEME_ACCEPT } from './userMemes';
 import { MemePreview, memeSources } from './memePreview';
 import { SoundPanel, useListen } from './SoundPanel';
-import { drawOverlays, isVisible, type ComposeAssets } from './compose';
+import { drawOverlays, isVisible, sameShape, type ComposeAssets } from './compose';
 import { OverlayLayer } from './OverlayLayer';
 import { VideoTimeline } from './VideoTimeline';
 import { readLengthLimit } from './lengthSetting';
@@ -106,16 +106,21 @@ function MediaThumb({ media, blob }: { media: Media; blob?: Blob | null }) {
 
 type Importing = { done: number; total: number; index: number; count: number; controller: AbortController };
 
-// 자막 기본값과 스타일 예시 3개(영상 계약 §3). 세로 작품은 폭·위치가 다르다.
-type CaptionPreset = { key: string; label: string; fontSize: number; backdrop: 'none' | 'band'; landscape: { width: number; x: number }; portrait: { width: number; x: number } };
+// 자막 기본값과 스타일 예시 4개(영상 계약 §3). 세로 작품은 폭·위치가 다르다.
+type CaptionPreset = { key: string; label: string; fontSize: number; backdrop: Backdrop; landscape: { width: number; x: number }; portrait: { width: number; x: number } };
 // 조각 빠르기 선택 문구. 빠르기를 바꾸면 그 조각의 소리 높이도 함께 바뀐다.
 const SPEED_LABEL: Record<ClipSpeed, string> = { 0.5: '느리게 0.5배', 1: '보통 빠르기', 1.5: '조금 빠르게 1.5배', 2: '빠르게 2배', 4: '아주 빠르게 4배' };
 
 const CAPTION_PRESETS: CaptionPreset[] = [
   { key: 'normal', label: '보통 자막', fontSize: 48, backdrop: 'band', landscape: { width: 960, x: 160 }, portrait: { width: 600, x: 60 } },
   { key: 'large', label: '크게', fontSize: 72, backdrop: 'band', landscape: { width: 1120, x: 80 }, portrait: { width: 660, x: 30 } },
+  { key: 'outline', label: '테두리 자막', fontSize: 48, backdrop: 'outline', landscape: { width: 960, x: 160 }, portrait: { width: 600, x: 60 } },
   { key: 'plain', label: '띠 없음', fontSize: 48, backdrop: 'none', landscape: { width: 960, x: 160 }, portrait: { width: 600, x: 60 } },
 ];
+// 자막 도구의 예시 단추 모양: 띠는 어두운 바탕에 흰 글씨, 테두리는 흰 글씨에 검은 테두리, 띠 없음은 흰 바탕에 검은 글씨.
+const OUTLINE_SHADOW = '-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000';
+const presetLook = (backdrop: Backdrop) => backdrop === 'band' ? { background: '#1f2430', color: '#fff' }
+  : backdrop === 'outline' ? { background: '#9fb4d8', color: '#fff', textShadow: OUTLINE_SHADOW } : { background: '#fff', color: 'var(--ink)' };
 const CAPTION_Y = { landscape: 540, portrait: 1000 } as const;
 const DEFAULT_OVERLAY_MS = 3000;
 const DRAFT_ID = 'draft';
@@ -125,7 +130,8 @@ type CaptionEdit = { overlayId: string | null; draft: CaptionOverlay; initialTex
 const seconds = (ms: number) => `${Math.round(ms / 100) / 10}초`;
 type Exporting = { done: number; total: number; controller: AbortController };
 // userMemes: 내보낸 작품에 내 밈이 들어 있었는지. 결과 창에 저작권 안내를 한 줄 더한다.
-type Exported = { file: File; container: 'mp4' | 'webm'; bytes: number; durationMs: number; name: string; userMemes: boolean };
+// tooLongForShorts: 세로 작품이 3분을 넘었는지. YouTube에서 쇼츠가 아닌 보통 영상으로 올라간다고 알려 준다.
+type Exported = { file: File; container: 'mp4' | 'webm'; bytes: number; durationMs: number; name: string; userMemes: boolean; tooLongForShorts: boolean };
 // 넣을 밈. 앱 밈(MemeItem)은 그대로, 내 밈은 userMeme을 함께 넘겨 같은 명령에서 작품에 등록한다.
 type MemeChoice = { id: string; kind: MemeKind; width: number; height: number; durationMs: number; userMeme?: UserMeme };
 
@@ -319,6 +325,14 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
   // byKeyboard: 마지막으로 Tab으로 초점을 옮겼는지(마우스를 누르면 풀린다). spaceHandled: 스페이스를 재생에 썼으니 뗄 때의 기본 동작도 막는다.
   const byKeyboard = useRef(false), spaceHandled = useRef(false);
   const togglePlay = useCallback(() => { const instance = preview.current; if (!instance) return; if (instance.state.playing) instance.pause(); else void instance.play(); }, []);
+  // 한 장면씩 옮기기(2026-12-05): 재생 중이면 멈추고, 지금 프레임에서 frames개만큼 옮긴다(1초는 fps개). 프레임 시각은 계약 §3의 식을 따른다.
+  const stepBy = useCallback((frames: number) => {
+    const instance = preview.current; if (!instance) return;
+    const current = store.getProject(); const length = totalMs(current.clips);
+    if (!length) return;
+    if (instance.state.playing) instance.pause();
+    void instance.seek(stepFrame(instance.state.timeMs, frames, current.fps, length));
+  }, [store]);
 
   // 자막 입력을 문서에 확정한다. 새 자막은 내용이 있을 때만 addCaption, 기존 자막은 updateCaption(비우면 삭제, 계약 §3).
   const commitEdit = useCallback(() => {
@@ -523,7 +537,7 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
   }
 
   // 입력 중에는 초안에만 적용해 확정할 때 취소 한 번으로 묶는다. 입력 중이 아니면 바로 명령을 보낸다.
-  const applyCaptionStyle = useCallback((patch: TextStylePatch & { backdrop?: 'none' | 'band' }) => {
+  const applyCaptionStyle = useCallback((patch: TextStylePatch & { backdrop?: Backdrop }) => {
     const current = editRef.current;
     if (current) { const next = { ...current, draft: { ...current.draft, ...patch } }; editRef.current = next; setEdit(next); return; }
     if (selectedOverlay) run({ type: 'updateCaption', overlayId: selectedOverlay, ...patch });
@@ -534,7 +548,7 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
   async function importFiles(files: readonly File[]) {
     if (readOnly || importing || !files.length) return;
     const controller = new AbortController();
-    let added = 0, soundsAdded = 0;
+    let added = 0, soundsAdded = 0, otherShape = false;
     for (const [index, file] of files.entries()) {
       if (controller.signal.aborted) break;
       const label = files.length > 1 ? `${index + 1}번째 파일: ` : '';
@@ -549,10 +563,12 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
       }
       setThumbs(current => new Map(current).set(result.media.id, result.thumbnail));
       const outcome = run({ type: 'addClip', media: result.media });
-      if (outcome.ok) added++;
+      if (outcome.ok) { added++; if (!sameShape(result.media, CANVAS[store.getProject().orientation])) otherShape = true; }
     }
     setImporting(null);
-    if (added) { setStatus(added > 1 ? `영상 ${added}개를 넣었어요.` : '영상을 넣었어요.'); seek(totalMs(store.getProject().clips) - clipLength(store.getProject().clips.at(-1)!)); }
+    // 작품과 모양이 다른 영상(쇼츠에 가로 영상 등)은 작게 보인다. 꽉 채우기를 알려 준다(자동으로 켜지는 않는다: 켜면 앞 버전에서 열리지 않는 작품이 된다).
+    const shapeHint = otherShape ? " 영상이 작게 보이면 아래에서 조각을 누르고 '꽉 채우기'를 눌러 보세요." : '';
+    if (added) { setStatus((added > 1 ? `영상 ${added}개를 넣었어요.` : '영상을 넣었어요.') + shapeHint); seek(totalMs(store.getProject().clips) - clipLength(store.getProject().clips.at(-1)!)); }
     else if (soundsAdded && totalMs(store.getProject().clips)) setStatus(soundsAdded > 1 ? `효과음 ${soundsAdded}개를 넣었어요.` : '효과음을 넣었어요.');
     void freeBytes().then(setFree);
   }
@@ -571,6 +587,13 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
       if (event.ctrlKey || event.metaKey) {
         if (key === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
         if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); redo(); }
+        return;
+      }
+      // ←/→: 한 장면씩, Shift와 함께는 1초씩 옮긴다. 창·메뉴가 떠 있으면 그쪽의 방향키를 둔다.
+      if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !document.querySelector('[aria-modal="true"], [role="menu"]')) {
+        event.preventDefault();
+        const direction = event.key === 'ArrowLeft' ? -1 : 1;
+        stepBy(direction * (event.shiftKey ? store.getProject().fps : 1));
         return;
       }
       if ((event.key === 'Delete' || event.key === 'Backspace') && !readOnly) {
@@ -603,10 +626,12 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
         const snapshot = store.getProject();
         const first = snapshot.clips[0];
         let thumbnail: { blob: Blob; revision: number } | undefined;
-        const key = first ? `${first.mediaId}:${first.inMs}:${snapshot.orientation}` : null;
+        // 작품 목록 그림은 첫 조각의 화면 맞춤(다 보이게·꽉 채우기)을 따른다.
+        const fit = first?.fit ?? 'contain';
+        const key = first ? `${first.mediaId}:${first.inMs}:${snapshot.orientation}:${fit}` : null;
         if (first && key !== thumbnailKey) {
           const [width, height] = snapshot.orientation === 'landscape' ? [320, 180] : [180, 320];
-          const blob = await frameAt(first.mediaId, first.inMs, width, height).catch(() => null);
+          const blob = await frameAt(first.mediaId, first.inMs, width, height, fit).catch(() => null);
           if (blob) { thumbnail = { blob, revision: snapshot.revision }; thumbnailKey = key; }
         }
         const result = await saveVideoProject(snapshot, { thumbnail });
@@ -644,7 +669,7 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
       if (!result.ok) { setStatus(result.message); return; }
       const name = downloadName(snapshot.title, result.container);
       download(result.file, name);
-      setExported({ file: result.file, container: result.container, bytes: result.bytes, durationMs: result.durationMs, name, userMemes: !!snapshot.memeManifest?.length });
+      setExported({ file: result.file, container: result.container, bytes: result.bytes, durationMs: result.durationMs, name, userMemes: !!snapshot.memeManifest?.length, tooLongForShorts: tooLongForShorts(snapshot.orientation, result.durationMs) });
       setStatus('영상 파일을 내려받았어요.');
     })());
   }
@@ -664,6 +689,9 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
   const pxPerSecond = zoom === null ? zoomLimits.fit : clampZoom(zoom, zoomLimits);
   const clipIndex = project.clips.findIndex(clip => clip.id === selectedClip);
   const clip = clipIndex >= 0 ? project.clips[clipIndex] : null;
+  // 선택한 조각의 영상과 화면의 비율이 같으면 꽉 채워도 달라지는 것이 없어 단추를 끈다. Media의 width·height는 회전을 적용한 값이다.
+  const clipMedia = clip ? project.mediaManifest.find(media => media.id === clip.mediaId) : undefined;
+  const clipSameShape = !!clipMedia && sameShape(clipMedia, size);
   // 재생 막대가 선택한 조각 안에서 양 끝 0.1초보다 안쪽이면 자를 수 있다. 안 되면 단추를 끈다(아이에게 오류를 보이지 않는다).
   const at = locate(project.clips, Math.min(player.timeMs, Math.max(0, total - 1)));
   // 빠르기를 바꾼 조각의 원본 시각은 소수일 수 있어 정수 ms로 맞춘다.
@@ -715,7 +743,7 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
     ? <div className="panel-body">
       <div className="caption-presets">
         {CAPTION_PRESETS.map(preset => <button key={preset.key} className="text-preset" disabled={readOnly} onClick={() => addCaptionDraft(preset)}
-          style={{ fontSize: preset.key === 'large' ? 20 : 16, fontWeight: 700, background: preset.backdrop === 'band' ? '#1f2430' : '#fff', color: preset.backdrop === 'band' ? '#fff' : 'var(--ink)' }}>{preset.label} 추가</button>)}
+          style={{ fontSize: preset.key === 'large' ? 20 : 16, fontWeight: 700, ...presetLook(preset.backdrop) }}>{preset.label} 추가</button>)}
       </div>
       <p className="panel-note">재생 막대가 있는 곳부터 3초 동안 보여요. 아래 타임라인의 보라색 막대를 끌어 보이는 시간을 바꿀 수 있어요.</p>
     </div>
@@ -762,7 +790,8 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
           {(edit || overlay) && !readOnly ? <div className="selection-bar" role="toolbar" aria-label="선택한 자막·밈 설정">
             {captionStyle && <>
               <TextControls style={captionStyle} onStyle={applyCaptionStyle} />
-              <button aria-pressed={captionStyle.backdrop === 'band'} title="반투명 띠" onPointerDown={event => event.preventDefault()} onClick={() => applyCaptionStyle({ backdrop: captionStyle.backdrop === 'band' ? 'none' : 'band' })}>띠</button>
+              <button className="tight" aria-pressed={captionStyle.backdrop === 'band'} title="반투명 띠" onPointerDown={event => event.preventDefault()} onClick={() => applyCaptionStyle({ backdrop: captionStyle.backdrop === 'band' ? 'none' : 'band' })}>띠</button>
+              <button className="tight" aria-pressed={captionStyle.backdrop === 'outline'} title="글씨 테두리(띠와 함께 쓰지 않아요)" onPointerDown={event => event.preventDefault()} onClick={() => applyCaptionStyle({ backdrop: captionStyle.backdrop === 'outline' ? 'none' : 'outline' })}>테두리</button>
               <span className="bar-divider" />
             </>}
             {overlay?.type === 'sound' && !edit && (() => {
@@ -800,6 +829,9 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
             <select className="speed-select" aria-label="조각 빠르기" title="이 조각을 빠르게·느리게 재생해요" value={clip.speed ?? 1} onChange={event => run({ type: 'setClipSpeed', clipId: clip.id, speed: Number(event.target.value) as ClipSpeed })}>
               {CLIP_SPEEDS.map(speed => <option key={speed} value={speed}>{SPEED_LABEL[speed]}</option>)}
             </select>
+            <button aria-pressed={clip.fit === 'cover'} disabled={clipSameShape && clip.fit !== 'cover'} title={clipSameShape && clip.fit !== 'cover' ? '이미 화면에 꽉 차 있어요' : clip.fit === 'cover' ? '영상이 다 보이게 되돌려요' : '화면을 가득 채워요. 넘치는 쪽은 잘려요'}
+              onClick={() => run({ type: 'setClipFit', clipId: clip.id, fit: clip.fit === 'cover' ? 'contain' : 'cover' })}><Icon name="full" size={18} />꽉 채우기</button>
+            <button aria-label="조각 복제" title="같은 조각을 바로 뒤에 하나 더 넣어요" onClick={() => run({ type: 'duplicateClip', clipId: clip.id })}><Icon name="duplicate" size={18} /></button>
             <span className="bar-divider" />
             <button aria-label="조각 지우기" title="조각 지우기" onClick={() => run({ type: 'deleteClip', clipId: clip.id })}><Icon name="trash" size={18} /></button>
           </div> : <span />}
@@ -817,8 +849,11 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
           </div>
         </div>
         <div className="player-bar">
+          <button className="step-button icon-only" aria-label="한 장면 앞으로" title="한 장면 앞으로 (←, Shift+←는 1초)" disabled={!total} onClick={() => flushEdit(() => stepBy(-1))}><Icon name="step-back" size={18} /></button>
           <button className="play-button" aria-label={player.playing ? '일시정지' : '재생'} title={player.playing ? '일시정지 (스페이스)' : '재생 (스페이스)'} disabled={!total} onClick={() => flushEdit(togglePlay)}><Icon name={player.playing ? 'pause' : 'play'} size={22} /></button>
+          <button className="step-button icon-only" aria-label="한 장면 뒤로" title="한 장면 뒤로 (→, Shift+→는 1초)" disabled={!total} onClick={() => flushEdit(() => stepBy(1))}><Icon name="step-forward" size={18} /></button>
           <span className="player-time" data-testid="player-time">{formatDuration(player.timeMs)} / {formatDuration(total)}</span>
+          {tooLongForShorts(project.orientation, total) && <span className="shorts-notice" data-testid="shorts-notice" title="YouTube는 3분까지인 세로 영상만 쇼츠로 보여 줘요. 더 길면 보통 영상으로 올라가요.">쇼츠는 3분까지예요</span>}
           {importing && <span className="import-progress" role="progressbar" aria-label="영상 넣는 중" aria-valuenow={Math.round((importing.done / Math.max(1, importing.total)) * 100)}>
             영상을 넣고 있어요{importing.count > 1 ? ` (${importing.index + 1}/${importing.count})` : ''} {Math.round((importing.done / Math.max(1, importing.total)) * 100)}%
             <button className="outline" onClick={() => importing.controller.abort()}>멈추기</button>
@@ -859,6 +894,7 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
       <h2>영상 파일을 만들었어요</h2>
       <p data-testid="export-result">{exported.container === 'mp4' ? 'MP4' : 'WebM'} 파일 · 길이 {formatDuration(exported.durationMs)} · 크기 약 {formatBytes(exported.bytes)}{exported.container === 'webm' ? ' · 이 파일도 YouTube에 올릴 수 있어요.' : ''}</p>
       <p>YouTube에 올리려면 보호자 계정으로 올려 주세요. 보호자와 함께 YouTube 스튜디오에서 '만들기 → 동영상 업로드'를 누르고 이 파일을 고르면 돼요.</p>
+      {exported.tooLongForShorts && <p data-testid="shorts-export-notice">3분이 넘어서 YouTube에서 쇼츠가 아니라 보통 영상으로 올라가요. 쇼츠로 올리려면 3분보다 짧게 줄여 주세요.</p>}
       {exported.userMemes && <p data-testid="user-meme-notice">내 밈(직접 넣은 그림)이 들어 있어요. 다른 사람이 만든 그림을 쓴 영상은 YouTube에서 저작권 경고를 받을 수 있어요.</p>}
       <p>앱에 든 효과음과 사용 조건을 확인한 소리만 쓰면 안전해요. 노래·영화·유명한 밈에서 딴 소리는 YouTube가 찾아내 소리를 끄거나 공개를 막을 수 있어요.</p>
       <div className="dialog-actions">
