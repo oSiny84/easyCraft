@@ -92,6 +92,14 @@ export function ComicEditor({ value, initialNote, initiallySaved, onOpen, onHome
       }
       return [];
     },
+    // 말풍선 그림이나 그 글씨를 복사하면 둘을 함께 가져가 붙여 넣은 뒤에도 짝으로 남긴다(2026-12-05). 그림을 지우면 글씨도 지워진다.
+    clipboardSet: (element, slide) => {
+      const bubbles = project.bubbles;
+      const imageId = element.type === 'image' ? element.id : Object.keys(bubbles).find(id => bubbles[id] === element.id);
+      const image = slide.elements.find(item => item.id === imageId);
+      const text = imageId ? slide.elements.find(item => item.id === bubbles[imageId]) : undefined;
+      return image?.type === 'image' && text?.type === 'text' ? { elements: [image, text], pairs: [[0, 1]] } : { elements: [element], pairs: [] };
+    },
     present: {
       label: '만화 보기',
       render: ({ project: snapshot, slideId, onClose }) => <ComicReader project={snapshot as ComicProject} startSlideId={slideId} resolve={assets.resolve} onClose={onClose} />,

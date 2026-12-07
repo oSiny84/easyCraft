@@ -13,7 +13,7 @@ import { createStore } from '../../src/state/store';
 import { comicContent, idSequence, loadComicSample } from './comicHelpers';
 import { clock, contentOf, ids, loadSample } from './helpers';
 
-// 만화 계약 §4: 슬라이드 명령 18개는 슬라이드와 같은 결과를 내고 말풍선 짝만 맞춘다. 새 명령은 setComicLayout·addBubble 둘이다.
+// 만화 계약 §4: 슬라이드 명령 20개는 슬라이드와 같은 결과를 내고 말풍선 짝만 맞춘다. 새 명령은 setComicLayout·addBubble 둘이다.
 const NEW_ASSET: Asset = { id: 'a'.repeat(64), mime: 'image/png', pixelWidth: 512, pixelHeight: 400, byteLength: 1000 };
 const textStyle = { fontId: DEFAULT_FONT_ID, fontSize: 36, bold: false, color: '#112233', align: 'left' as const, lineHeight: 1.3 };
 const bubbleText: BubbleText = { x: 170, y: 150, width: 300, text: '말을 써요', fontId: 'round-jua', fontSize: 36, bold: false, color: '#1F2933', align: 'center', lineHeight: 1.3 };
@@ -34,7 +34,7 @@ function undoRedo(store: Store, before: unknown) {
   expect(comicContent(store.getProject())).toEqual(after);
 }
 
-// 슬라이드 계약 §4 표의 18개 명령(tests/contracts/commands.spec.ts와 같은 입력).
+// 슬라이드 계약 §4 표의 20개 명령(tests/contracts/commands.spec.ts와 같은 입력).
 const slideCommands: Record<string, Command> = {
   renameProject: { type: 'renameProject', title: '새 이름' },
   addSlide: { type: 'addSlide', afterSlideId: ids.slide1 },
@@ -54,9 +54,11 @@ const slideCommands: Record<string, Command> = {
   reorderElement: { type: 'reorderElement', slideId: ids.slide1, elementId: ids.photo1, toIndex: 3 },
   duplicateElement: { type: 'duplicateElement', slideId: ids.slide1, elementId: ids.photo1 },
   deleteElement: { type: 'deleteElement', slideId: ids.slide1, elementId: ids.photo1 },
+  pasteElements: { type: 'pasteElements', slideId: ids.slide4, elements: [{ id: ids.stroke1, type: 'stroke', x: 10, y: 10, points: [0, 0, 10, 10], color: '#123456', strokeWidth: 8 }] },
+  setImageFlip: { type: 'setImageFlip', slideId: ids.slide1, elementId: ids.photo1, flipX: true },
 };
 
-test('슬라이드 명령 목록이 계약의 18개와 같다', () => expect(Object.keys(slideCommands).length).toBe(18));
+test('슬라이드 명령 목록이 계약의 20개와 같다', () => expect(Object.keys(slideCommands).length).toBe(20));
 
 for (const [name, command] of Object.entries(slideCommands)) test(`${name}: 짝이 없는 작품에서는 슬라이드 저장소와 같은 결과를 내고, 실행 → 취소 → 다시 실행이 된다`, () => {
   const store = start(loadComicSample(false)); const original = store.getProject(); const before = comicContent(original);

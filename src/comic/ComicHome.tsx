@@ -3,7 +3,7 @@ import { DeckHome, type DeckHomeConfig } from '../deck/DeckHome';
 import type { DeckHomeProps } from '../deck/DeckApp';
 import type { ComicProject, ComicSummary } from '../domain/comicTypes';
 import { COMIC_LOCKS } from '../storage/locks';
-import { deleteComicProject, listComicSummaries, openComicProject, removeOrphanComicAssets } from './comicDatabase';
+import { deleteComicProject, listComicSummaries, openComicProject, removeOrphanComicAssets, saveComicProject } from './comicDatabase';
 import { COMIC_EXTENSION, serializeComic } from './comicFile';
 
 const CONFIG: DeckHomeConfig<ComicProject, ComicSummary> = {
@@ -11,7 +11,7 @@ const CONFIG: DeckHomeConfig<ComicProject, ComicSummary> = {
   emptyNote: '아직 만든 만화가 없어요. 새 작품을 만들어 보세요.',
   busyNote: '다른 탭에서 만화 작품을 열고 있어요. 그 탭을 닫은 뒤 다시 지워 주세요.',
   fileTestId: 'open-comic-file', extension: COMIC_EXTENSION, locks: COMIC_LOCKS,
-  list: listComicSummaries, open: openComicProject, remove: deleteComicProject, removeOrphans: removeOrphanComicAssets,
+  list: listComicSummaries, open: openComicProject, remove: deleteComicProject, removeOrphans: removeOrphanComicAssets, save: saveComicProject,
   serialize: serializeComic,
   describe: summary => `${summary.panelCount}칸 · ${summary.pageCount}쪽`,
   guide: [

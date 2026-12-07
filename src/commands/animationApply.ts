@@ -1,4 +1,4 @@
-// 애니메이션 계약 §4의 편집 명령. 슬라이드 명령 18개는 슬라이드의 applyCommand에 그대로 맡기고 holds만 맞춘다.
+// 애니메이션 계약 §4의 편집 명령. 슬라이드 명령 20개는 슬라이드의 applyCommand에 그대로 맡기고 holds만 맞춘다.
 // 새 명령은 빠르기·음악(setAnimation)과 길게 보이기(setFrameHold) 둘이다. DOM에 의존하지 않는다.
 import type { AnimationContent, AnimationFps, FrameHold, Holds, MusicVolume } from '../domain/animationTypes';
 import { isAnimationFps, isHold, isMusicId, isMusicVolume } from '../domain/animationValidate';

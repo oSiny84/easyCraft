@@ -1,4 +1,4 @@
-// 만화 계약 §4의 편집 명령. 슬라이드 명령 18개는 슬라이드의 applyCommand에 그대로 맡긴 뒤 말풍선 짝을 맞춘다.
+// 만화 계약 §4의 편집 명령. 슬라이드 명령 20개는 슬라이드의 applyCommand에 그대로 맡긴 뒤 말풍선 짝을 맞춘다.
 // 새 명령은 칸 배치(setComicLayout)와 말풍선 넣기(addBubble) 둘이다. 잘못된 요청은 부분 적용하지 않는다. DOM에 의존하지 않는다.
 import { carryBubble, followBubble } from '../domain/comicBubbles';
 import type { Bubbles, ComicContent, ComicLayout } from '../domain/comicTypes';
@@ -35,6 +35,20 @@ function prune(bubbles: Bubbles, slides: readonly Slide[]): Bubbles {
 function reconcile(before: ComicContent, after: ProjectContent, command: Command, resultSlideId: string | null, context: ApplyContext): Reconciled {
   const bubbles = before.bubbles;
   let slides = after.slides;
+  // 붙여 넣은 요소(장의 맨 뒤 N개) 가운데 pairs가 가리키는 [그림, 글씨]를 새 짝으로 맺는다. 짝이 하나도 없던 만화에서도 맺어야 하므로 먼저 본다.
+  if (command.type === 'pasteElements') {
+    const slide = slides.find(item => item.id === command.slideId);
+    const added = slide ? slide.elements.slice(-command.elements.length) : [];
+    const next = { ...bubbles };
+    for (const pair of command.pairs ?? []) {
+      const [imageIndex, textIndex] = Array.isArray(pair) ? pair : [-1, -1];
+      const image = added[imageIndex], text = added[textIndex];
+      // 짝 글씨는 늘 자기 말풍선 바로 앞(배열의 다음 자리)에 있다.
+      if (image?.type !== 'image' || text?.type !== 'text' || textIndex !== imageIndex + 1) return invalid('말풍선 짝이 올바르지 않아요.');
+      next[image.id] = text.id;
+    }
+    return { slides, bubbles: Object.keys(next).length === Object.keys(bubbles).length ? bubbles : next };
+  }
   if (!Object.keys(bubbles).length) return { slides, bubbles };
   const textOwner = (textId: string) => Object.keys(bubbles).find(imageId => bubbles[imageId] === textId);
 

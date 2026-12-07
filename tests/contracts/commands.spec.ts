@@ -12,7 +12,7 @@ const start = (project = loadSample(), options = {}) => createStore(project, { n
 const run = (store: ReturnType<typeof createStore>, command: Command) => { const p = store.getProject(); return store.dispatch(p.id, p.revision, command); };
 const textStyle = { fontId: DEFAULT_FONT_ID, fontSize: 36, bold: false, color: '#112233', align: 'left' as const, lineHeight: 1.3 };
 
-// 계약 §4 표의 18개 명령 전체. 각 명령은 실제로 문서를 바꾸는 입력이다.
+// 계약 §4 표의 20개 명령 전체(2026-12-05에 pasteElements·setImageFlip을 더했다). 각 명령은 실제로 문서를 바꾸는 입력이다.
 const everyCommand: Record<string, (project: Project) => Command> = {
   renameProject: () => ({ type: 'renameProject', title: '새 이름' }),
   addSlide: () => ({ type: 'addSlide', afterSlideId: ids.slide1 }),
@@ -32,9 +32,11 @@ const everyCommand: Record<string, (project: Project) => Command> = {
   reorderElement: () => ({ type: 'reorderElement', slideId: ids.slide1, elementId: ids.photo1, toIndex: 3 }),
   duplicateElement: () => ({ type: 'duplicateElement', slideId: ids.slide1, elementId: ids.photo1 }),
   deleteElement: () => ({ type: 'deleteElement', slideId: ids.slide1, elementId: ids.photo1 }),
+  pasteElements: () => ({ type: 'pasteElements', slideId: ids.slide4, elements: [{ id: ids.stroke1, type: 'stroke', x: 10, y: 10, points: [0, 0, 10, 10], color: '#123456', strokeWidth: 8 }] }),
+  setImageFlip: () => ({ type: 'setImageFlip', slideId: ids.slide1, elementId: ids.photo1, flipX: true }),
 };
 
-test('명령 목록이 계약의 18개와 같다', () => expect(Object.keys(everyCommand).length).toBe(18));
+test('명령 목록이 계약의 20개와 같다', () => expect(Object.keys(everyCommand).length).toBe(20));
 
 for (const [name, make] of Object.entries(everyCommand)) test(`${name}: 실행 → 취소 → 다시 실행`, () => {
   const store = start(); const original = store.getProject(); const before = contentOf(original);

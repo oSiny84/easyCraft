@@ -34,7 +34,7 @@ DEVELOPMENT_PLAN.md의 초기 필드·한도·단일 작품 관련 설명과 충
 | Slide | id, background, elements. elements 배열 순서가 뒤→앞 그리기 순서 |
 | Background | kind=solid와 color 또는 kind=image와 assetId, fit=center-cover |
 | TextElement | id, type=text, x, y, width, text, fontId, fontSize, bold, color, align, lineHeight |
-| ImageElement | id, type=image, x, y, width, height, assetId. 비율 유지, 회전·자르기 없음 |
+| ImageElement | id, type=image, x, y, width, height, assetId, flipX(선택). 비율 유지, 회전·자르기 없음. flipX는 좌우 뒤집기(2026-12-05)이며 true만 저장한다. 뒤집지 않은 그림은 키가 없고(false는 검사에서 거부), 뒤집은 그림이 든 문서는 v0.0.8 이하가 "알 수 없는 필드"로 거부한다 |
 | StrokeElement | id, type=stroke, x, y, points, color, strokeWidth. points는 요소 내부 논리 좌표의 평탄 배열 [x0,y0,x1,y1,...]. 점이 많아 쌍 배열보다 메모리가 적고 Konva 입력과 같다 |
 | Asset | id=정규화 바이트의 SHA-256, mime=image/png 또는 image/jpeg, pixelWidth, pixelHeight, byteLength |
 | ProjectSummary | projectId, title, updatedAt, revision, thumbnailRevision, 첫 장의 작은 미리보기 참조 |
@@ -97,8 +97,12 @@ dispatch(projectId, expectedRevision, command)는 성공 시 revision·영향받
 | reorderElement | slideId, elementId, toIndex | 대상·인덱스 없음 | 앞뒤 변경 1회 |
 | duplicateElement | slideId, elementId | 요소·점 수 한도 초과 | 복제 1회 |
 | deleteElement | slideId, elementId | 대상 없음 | 삭제 1회 |
+| pasteElements(2026-12-05) | slideId, elements(복사해 둔 요소들), pairs(선택) | 빈 목록, 요소 검사 실패(작품에 없는 사진은 ASSET_MISSING), 요소 수 한도. 하나라도 틀리면 아무것도 넣지 않는다 | 붙여넣기 1회. 새 id로 장의 맨 앞(배열 끝)에 차례대로 넣는다. pairs는 만화의 말풍선 짝용이며 슬라이드는 쓰지 않는다 |
+| setImageFlip(2026-12-05) | slideId, elementId, flipX(boolean) | 사진 아님, 대상 없음, boolean 아님. 같은 값이면 바뀌지 않음 | 누르기 1회. false면 flipX 키를 지운다 |
 
 새 사진의 자료 등록은 별도 명령을 두지 않고 addImage·setBackground의 asset으로 같은 작업에서 처리한다. 되돌리면 등록도 함께 되돌아가고, 사진 Blob은 문서 밖에 남는다. 슬라이드·요소의 새 ID는 명령 처리기가 생성하고 작품 안에서 중복되지 않아야 한다. 요소 복제는 원본 바로 앞에 배치하고 x,y에 각각 20px을 더한 뒤 화면 안으로 보정한다. 사진 자산은 공유한다. 슬라이드 복제는 모든 요소 ID를 새로 만들고 원본 장 다음에 놓는다. clearSlide는 흰 배경과 빈 elements로 되돌린다.
+
+방향키로 요소 옮기기(2026-12-05)는 새 명령 없이 moveElement를 쓴다. 누르고 있는 동안은 화면의 미리보기만 움직이고 손을 뗄 때 한 번 보내므로 취소 단위는 누르기 한 번이다(1칸, Shift와 함께 10칸). 요소 복사·잘라내기는 문서를 바꾸지 않고 편집 화면이 요소를 기억하며, 운영체제 클립보드에는 표시 글자와 번호만 적는다. 붙여 넣을 때 클립보드의 표시 글자가 기억한 번호와 같을 때만 pasteElements를 보낸다. 잘라내기는 기억한 뒤 deleteElement 한 번이다. 같은 작품(같은 편집 화면) 안에서만 붙여 넣는다.
 
 updateText에 빈 내용이 들어오면 같은 원자적 작업에서 삭제로 처리한다. UI가 별도 삭제를 보내도 되지만 동일 편집에 두 기록을 만들지 않는다. 텍스트 편집 묶음은 입력 시작부터 포커스 이탈·슬라이드 이동·내보내기·명시 확정 중 먼저 발생한 시점까지다. 조합 중 강제 확정은 하지 않고 compositionend를 기다린다. 입력 세션 중 텍스트 내부 취소는 textarea가 담당하고 확정 후 문서 취소가 담당한다.
 

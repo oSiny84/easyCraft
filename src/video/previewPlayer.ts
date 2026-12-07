@@ -158,7 +158,7 @@ export class PreviewPlayer {
   // 조각의 소리 크기와 빠르기를 <video>에 맞춘다. 원본을 새로 실으면 playbackRate가 defaultPlaybackRate로 돌아가므로 둘 다 정한다.
   private applyVolume(video: HTMLVideoElement, clip: Clip) {
     const volume = this.project.audio.originalVolume;
-    video.muted = clip.muted || volume === 0;
+    video.muted = this.silent || clip.muted || volume === 0;
     video.volume = volume;
     const speed = clipSpeed(clip);
     if (video.defaultPlaybackRate !== speed) video.defaultPlaybackRate = speed;
@@ -200,10 +200,17 @@ export class PreviewPlayer {
   redraw() { if (!this.destroyed) this.draw(this.lastVideo); }
 
   setSoundPlan(plan: (() => SoundPlan) | null) { this.soundPlan = plan; }
+  // 소리 없이 재생한다(목소리 녹음 중, 2026-12-05). 스피커 소리가 마이크로 다시 들어가지 않게 한다. 문서는 바꾸지 않는다.
+  private silent = false;
+  setSilent(on: boolean) {
+    this.silent = on;
+    if (on) { this.stopSounds(); for (const slot of this.slots) slot.video.muted = true; }
+  }
   // 내장 소리를 이 재생기의 AudioContext로 푼다. 처음 부르면 정지 상태의 AudioContext를 만든다(재생을 누를 때 깨운다).
   decodeAudio(bytes: ArrayBuffer) { this.audio ??= new AudioContext(); return this.audio.decodeAudioData(bytes.slice(0)); }
 
   private startSounds() {
+    if (this.silent) return;
     const plan = this.soundPlan?.(); const audio = this.audio;
     if (!plan || !audio) return;
     const now = audio.currentTime, t = this.time, end = now + (totalMs(this.project.clips) - t) / 1000;

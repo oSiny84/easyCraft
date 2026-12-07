@@ -11,6 +11,7 @@ import { Menu, type MenuAnchor, type MenuItem } from '../components/Menu';
 import { SlideList, type SlideActions } from '../components/SlideList';
 import { DEFAULT_FONT_ID, DEFAULT_LINE_HEIGHT, LIMITS } from '../domain/limits';
 import { fail, type Asset, type Failure, type Project, type Slide, type SlideElement, type TextElement } from '../domain/types';
+import { checkElement } from '../domain/validate';
 import { centeredAt, type Point } from '../editor/geometry';
 import { DrawLayer, type NewStroke } from '../editor/DrawLayer';
 import { menuItems, SelectionBar, type ElementActions, type StrokeStylePatch, type TextStylePatch } from '../editor/SelectionBar';
@@ -42,6 +43,13 @@ const PANEL_MIN_WINDOW = 1200;
 const THUMBNAIL_SCALE = 0.25;
 const MISSING_PHOTO = '이 사진의 자료를 찾을 수 없어요. 파일 업로드로 다시 넣어 주세요.';
 const SAVE_LABEL: Record<SaveState, string> = { saved: '저장됨', dirty: '변경 있음', saving: '저장 중…', failed: '저장 실패' };
+// 방향키로 고른 요소를 옮기는 거리(2026-12-05): 1칸, Shift와 함께 10칸(슬라이드 너비 1280칸 기준).
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const NUDGE = 1, NUDGE_SHIFT = 10;
+// 요소를 복사하면 운영체제 클립보드에 이 표시 글자와 번호만 적는다. 요소 자체는 편집 화면이 기억한다.
+const CLIP_PREFIX = 'easycraft-elements:';
+// 발표·재생 화면, 확인 창, 메뉴가 열려 있으면 편집 단축키를 쓰지 않는다.
+const overlayOpen = () => !!document.querySelector('[aria-modal="true"], [role="menu"]');
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob); const anchor = document.createElement('a');
@@ -68,6 +76,8 @@ const DRAFT_ID = 'draft';
 // 문서를 바꾸는 일은 perform을 거친다: 입력 중인 글씨를 먼저 확정하고, 결과를 화면(지금 장·안내)에 반영한다.
 // editText는 지금 장의 글씨 요소를 골라 입력 상태로 연다. selectAll이면 내용 전체를 고른다(만화의 말풍선: 바로 치면 처음 글씨가 바뀐다).
 export type EditorApi = { perform: (action: () => DispatchResult) => void; readOnly: boolean; slide: Slide; setStatus: (message: string) => void; editText: (elementId: string, selectAll?: boolean) => void };
+// 복사해 둔 요소 묶음. pairs는 묶음 안의 [그림, 글씨] 순번으로, 붙여 넣을 때 pasteElements 명령에 그대로 넘긴다(만화의 말풍선 짝).
+export type ClipboardSet = { elements: SlideElement[]; pairs: [number, number][] };
 export type VariantExportResult = { ok: true; blob: Blob; warnings: string[]; extension: string; done?: string } | Failure;
 export type EditorVariant = {
   // 저장과 원본 파일. 넘어오는 스냅숏은 이 편집기의 저장소가 만든 문서다.
@@ -91,6 +101,8 @@ export type EditorVariant = {
   ownExportsOnly?: boolean;
   // 끌거나 크기를 바꾸는 요소(preview)와 함께 임시 자리에 그릴 요소들(만화의 말풍선 짝 글씨). 문서는 바꾸지 않는다.
   companions?: (preview: SlideElement, slide: Slide) => SlideElement[];
+  // 고른 요소를 복사·잘라낼 때 함께 가져갈 요소들(만화: 말풍선 그림과 짝 글씨). 첫 요소를 지우면 묶음 전체가 지워져야 한다. 주지 않으면 고른 요소 하나다.
+  clipboardSet?: (element: SlideElement, slide: Slide) => ClipboardSet;
 };
 
 export function Editor({ value, onOpen, onHome, onNew, initialNote, initiallySaved, variant }: { value: Session; onOpen: (project: Project, assets: Map<string, Blob>, note: string) => void; onHome: () => void; onNew: () => void; initialNote?: string; initiallySaved?: boolean; variant?: EditorVariant }) {
@@ -137,6 +149,13 @@ export function Editor({ value, onOpen, onHome, onNew, initialNote, initiallySav
   presentingRef.current = !!presenting;
   // 저장에 실패한 채 다른 작품으로 넘어가려 할 때 잠시 보관하는 다음 동작.
   const [pending, setPending] = useState<{ next: () => void } | null>(null);
+  // 방향키로 옮기는 중인 요소. 누르는 동안은 미리보기로만 옮기고 손을 뗄 때 moveElement 한 번으로 기록한다(되돌리기 한 번).
+  const nudged = useRef<SlideElement | null>(null);
+  // 옮기는 동안 막힌 이유(슬라이드 밖). 손을 뗄 때 기록하면 안내가 지워지므로 기록한 뒤 다시 보여 준다.
+  const nudgeNote = useRef('');
+  // 복사해 둔 요소(같은 화면이 열려 있는 동안만 기억한다).
+  const clip = useRef<{ token: string; set: ClipboardSet } | null>(null);
+  const [hasClip, setHasClip] = useState(false);
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
   const [fitScale, setFitScale] = useState(0.5);
   const openInput = useRef<HTMLInputElement>(null);
@@ -262,7 +281,20 @@ export function Editor({ value, onOpen, onHome, onNew, initialNote, initiallySav
         if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); report(store.redo()); }
         return;
       }
+      // 방향키: 고른 요소를 조금씩 옮긴다. 슬라이드 밖으로 다 나가는 자리면 더 가지 않고 알린다.
+      const arrow = ARROWS[event.key];
+      if (arrow && selected && !edit && tool !== 'draw' && !readOnly && !presentingRef.current && !overlayOpen()) {
+        event.preventDefault();
+        const base = nudged.current?.id === selected.id ? nudged.current : selected;
+        const distance = event.shiftKey ? NUDGE_SHIFT : NUDGE;
+        const moved = { ...base, x: base.x + arrow[0] * distance, y: base.y + arrow[1] * distance } as SlideElement;
+        const problem = checkElement(moved, project.assetManifest);
+        if (problem) { nudgeNote.current = problem.message; setStatus(problem.message); return; }
+        nudged.current = moved; setPreview(moved);
+        return;
+      }
       if (event.key === 'Escape') {
+        if (nudged.current) { nudged.current = null; setPreview(null); return; }
         if (editRef.current) flushEdit();
         else if (tool === 'draw') changeTool(null);
         else setSelectedId(null);
@@ -280,9 +312,75 @@ export function Editor({ value, onOpen, onHome, onNew, initialNote, initiallySav
         if (result.ok) setSelectedId(null);
       }
     };
+    const onKeyUp = (event: KeyboardEvent) => { if (ARROWS[event.key]) commitNudge(); };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', commitNudge);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', commitNudge); };
   });
+  function commitNudge() {
+    const moved = nudged.current, note = nudgeNote.current;
+    nudgeNote.current = '';
+    if (!moved) return;
+    nudged.current = null; setPreview(null);
+    const result = run({ type: 'moveElement', slideId: slide.id, elementId: moved.id, x: moved.x, y: moved.y });
+    if (result.ok && note) setStatus(note);
+  }
+
+  // 요소 복사·잘라내기(같은 작품 안의 다른 장으로 옮기기, 2026-12-05). 기억한 번호를 돌려주며, 복사할 것이 없으면 null이다.
+  // fromMenu: 요소 메뉴에서 눌렀다(메뉴가 열려 있어도 한다).
+  function takeSelected(cut: boolean, fromMenu: boolean): string | null {
+    if ((cut && readOnly) || editRef.current || presentingRef.current || (!fromMenu && overlayOpen())) return null;
+    const current = store.getProject().slides.find(item => item.id === slide.id);
+    const element = current?.elements.find(item => item.id === selectedRef.current);
+    if (!current || !element) return null;
+    const set = variant?.clipboardSet?.(element, current) ?? { elements: [element], pairs: [] };
+    const token = crypto.randomUUID();
+    clip.current = { token, set }; setHasClip(true);
+    if (!cut) { setStatus('복사했어요. 붙여 넣을 장을 고르고 Ctrl+V를 눌러 주세요.'); return token; }
+    const result = run({ type: 'deleteElement', slideId: current.id, elementId: set.elements[0].id });
+    if (result.ok) { setSelectedId(null); setStatus('잘라냈어요. 붙여 넣을 장을 고르고 Ctrl+V를 눌러 주세요.'); }
+    return token;
+  }
+  // 지금 장의 맨 앞에 붙여 넣는다. 같은 자리에 같은 요소가 있으면(같은 장에 다시 붙일 때) 겹쳐 가려지지 않게 조금씩 옮긴다.
+  function pasteClip() {
+    const saved = clip.current;
+    if (!saved || readOnly) return;
+    flushEdit(() => {
+      const target = store.getProject().slides.find(item => item.id === slide.id);
+      if (!target) return;
+      const [first] = saved.set.elements;
+      let dx = 0, dy = 0;
+      const overlaps = (item: SlideElement) => item.type === first.type && item.x === first.x + dx && item.y === first.y + dy && (item.type !== 'image' || (first.type === 'image' && item.assetId === first.assetId));
+      while (target.elements.some(overlaps)) { dx += 20; dy += 20; }
+      const elements = saved.set.elements.map(item => ({ ...item, x: item.x + dx, y: item.y + dy }));
+      const result = run({ type: 'pasteElements', slideId: target.id, elements, pairs: saved.set.pairs });
+      if (!result.ok) return;
+      const after = store.getProject().slides.find(item => item.id === target.id)!;
+      setSelectedId(after.elements[after.elements.length - elements.length].id);
+      setStatus('붙여 넣었어요.');
+    });
+  }
+  const clipboardRef = useRef({ take: takeSelected, paste: pasteClip, token: () => clip.current?.token });
+  clipboardRef.current = { take: takeSelected, paste: pasteClip, token: () => clip.current?.token };
+  // Ctrl+C·Ctrl+X: 글씨 입력 칸 밖에서 요소를 골랐으면 그 요소를 기억하고 클립보드에는 표시 글자만 적는다.
+  useEffect(() => {
+    const onCopy = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable || window.getSelection()?.toString()) return;
+      const token = clipboardRef.current.take(event.type === 'cut', false);
+      if (!token) return;
+      event.preventDefault();
+      event.clipboardData?.setData('text/plain', CLIP_PREFIX + token);
+    };
+    window.addEventListener('copy', onCopy); window.addEventListener('cut', onCopy);
+    return () => { window.removeEventListener('copy', onCopy); window.removeEventListener('cut', onCopy); };
+  }, []);
+  // 요소 메뉴의 복사는 클립보드 쓰기를 시도한다. 실패해도 메뉴의 붙여넣기는 된다.
+  function copyFromMenu(cut: boolean) {
+    const token = takeSelected(cut, true);
+    if (token) void navigator.clipboard?.writeText(CLIP_PREFIX + token).catch(() => undefined);
+  }
 
   // 패널을 열고 닫아도 남은 영역에 슬라이드를 맞춘다.
   useEffect(() => {
@@ -366,12 +464,16 @@ export function Editor({ value, onOpen, onHome, onNew, initialNote, initiallySav
   importFilesRef.current = importFiles;
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
-      if (presentingRef.current) return;
+      if (presentingRef.current || overlayOpen()) return;
       const target = event.target as HTMLElement;
       // 글씨 입력 중 Ctrl+V는 일반 글씨 붙여넣기다.
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
       const images = [...(event.clipboardData?.items ?? [])].filter(item => item.kind === 'file' && item.type.startsWith('image/')).map(item => item.getAsFile()).filter((file): file is File => !!file);
-      if (images.length) { event.preventDefault(); void importFilesRef.current(images); }
+      if (images.length) { event.preventDefault(); void importFilesRef.current(images); return; }
+      // 이 화면에서 복사한 요소: 클립보드의 표시 글자가 기억한 번호와 같을 때만 넣는다(그 뒤 다른 곳에서 복사한 것이 있으면 넣지 않는다).
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      const token = clipboardRef.current.token();
+      if (token && text === CLIP_PREFIX + token) { event.preventDefault(); clipboardRef.current.paste(); }
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
@@ -485,6 +587,15 @@ export function Editor({ value, onOpen, onHome, onNew, initialNote, initiallySav
     backward() { flushEdit(() => { run({ type: 'reorderElement', slideId: slide.id, elementId: selected.id, toIndex: elementIndex - 1 }); }); },
     // 입력 중 삭제는 입력을 버리고 지운다. 빈 글씨 확정과 겹쳐 기록이 둘 생기지 않게 한다.
     remove() { editRef.current = null; setEdit(null); const result = run({ type: 'deleteElement', slideId: slide.id, elementId: selected.id }); if (result.ok) setSelectedId(null); },
+    copy() { flushEdit(() => copyFromMenu(false)); },
+    cut() { flushEdit(() => copyFromMenu(true)); },
+    paste: pasteClip,
+    canPaste: hasClip,
+    // 그림만 좌우로 뒤집을 수 있다(2026-12-05).
+    ...(selected.type === 'image' ? {
+      flipped: selected.flipX === true,
+      flip() { flushEdit(() => { run({ type: 'setImageFlip', slideId: slide.id, elementId: selected.id, flipX: selected.flipX !== true }); }); },
+    } : {}),
   };
 
   const slideActions: SlideActions = {

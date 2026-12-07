@@ -53,11 +53,11 @@
 
 ## 4. 명령
 
-슬라이드 명령 18개 + 새 명령 2개다. 바꾸는 곳은 `src/state/comicStore.ts`의 dispatch·undo·redo뿐이다.
+슬라이드 명령 20개 + 새 명령 2개다. 바꾸는 곳은 `src/state/comicStore.ts`의 dispatch·undo·redo뿐이다.
 
 | 명령 | 입력 | 실패 조건 | 취소 단위 |
 |---|---|---|---|
-| 슬라이드 명령 18개 | 슬라이드 계약 §4와 같다 | 같다. 짝 맞추기 결과가 요소 검사나 개수 상한에 걸리면(예: 따라간 글씨가 칸 밖으로 완전히 나감) 명령 전체가 실패한다 | 같다(짝이 함께 바뀐 것 포함) |
+| 슬라이드 명령 20개 | 슬라이드 계약 §4와 같다 | 같다. 짝 맞추기 결과가 요소 검사나 개수 상한에 걸리면(예: 따라간 글씨가 칸 밖으로 완전히 나감) 명령 전체가 실패한다 | 같다(짝이 함께 바뀐 것 포함) |
 | `setComicLayout` | `layout` | 허용값 아님(INVALID_VALUE). 같은 값이면 바뀌지 않음 | 1회 |
 | `addBubble` | `slideId`, 말풍선 그림(`assetId`, `asset`, `x`, `y`, `width`, `height`), `text`(글씨 요소의 `x`, `y`, `width`, `text`, `fontId`, `fontSize`, `bold`, `color`, `align`, `lineHeight`) | 슬라이드 `addImage`·`addText`의 실패 조건. 글씨가 비었으면 INVALID_VALUE | 말풍선 1개 |
 
@@ -76,6 +76,7 @@
 | `deleteElement`·내용을 비운 `updateText`, 짝 글씨 | 글씨만 사라지고 짝을 뺀다. 사진은 남는다 |
 | `duplicateElement`, 짝이 있는 사진 | 글씨도 복제해 복제된 사진 바로 앞에 넣고 복제본끼리 짝을 짓는다. 글씨 복제본은 사진 복제본이 옮겨진 만큼 옮긴다 |
 | `duplicateElement`, 짝 글씨 | 글씨만 복제한다. 복제본은 짝이 없다 |
+| `pasteElements`(2026-12-05) | 붙여 넣은 요소(장의 맨 뒤 N개) 가운데 `pairs`의 [그림, 글씨] 순번을 새 짝으로 맺는다. 글씨는 그림 바로 다음 순번이어야 하고 아니면 INVALID_VALUE로 아무것도 넣지 않는다. 짝이 하나도 없던 만화에서도 맺는다. 편집 화면은 말풍선 그림이나 그 글씨를 복사하면 둘을 [그림, 글씨]로 함께 기억한다(`EditorVariant.clipboardSet`) |
 | `reorderElement`, 짝이 있는 사진 | 사진과 글씨를 한 묶음으로 옮긴다. 다른 요소들 사이에서 사진이 놓일 자리를 정하고 글씨를 그 바로 앞에 붙인다. 사진이 자기 글씨만 건너뛴 요청이면 다른 요소 하나를 더 건너뛴다 |
 | `reorderElement`, 짝 글씨 | 글씨가 사진보다 뒤로 가면 사진 바로 앞으로 되돌린다 |
 | `duplicateSlide` | 복제된 칸의 요소를 원래 칸의 요소와 순서로 맞춰 새 짝을 만든다 |
@@ -157,7 +158,7 @@ PNG에는 `License` 글자 정보를 넣는다. 편집 화면이 이 정보가 �
 | 단계 | 구현한 것과 확인 | 미룬 것·미확인 |
 |---|---|---|
 | K2 먼저 확인 | 시험 페이지에서 제품의 쪽 조립과 PDF 내보내기를 돌렸다. 세 배치의 쪽 그림을 열어 확인했고 100칸 PDF는 0.7~1.7초·5.4~12.1MB였다([COMIC_PHASE2_RESULTS.md](COMIC_PHASE2_RESULTS.md)) | 인쇄 |
-| K3 문서·명령·저장·원본 파일 | `src/domain/comic*.ts`, `src/commands/comicApply.ts`, `src/state/comicStore.ts`, `src/comic/comicDatabase.ts`·`comicFile.ts`·`pageLayout.ts`. 저장·원본 파일의 본문은 애니메이션 코드에서 `src/deck/`로 옮긴 공통 틀이다(옮긴 직후 애니메이션 시험을 고치지 않고 통과). 계약 시험 132개(`tests/contracts/comicCommands·comicValidate·comicFile.spec.ts`: 슬라이드 명령 18개가 짝이 없는 작품에서 슬라이드 저장소와 같은 결과, 짝이 있는 작품에서 결과가 검사를 통과하고 한 번에 되돌아감, 새 명령 2개와 실패 입력, §4 짝 맞추기 표의 줄마다 한 개 이상, 거부 입력 28종, 원본 왕복·세 편집기 형식 구분·손상 파일 14종, 쪽 수와 칸 자리의 식)와 저장소 시험 6개(`tests/e2e/comicStorage.spec.ts`) | 쓰기 오류 주입 시험 |
+| K3 문서·명령·저장·원본 파일 | `src/domain/comic*.ts`, `src/commands/comicApply.ts`, `src/state/comicStore.ts`, `src/comic/comicDatabase.ts`·`comicFile.ts`·`pageLayout.ts`. 저장·원본 파일의 본문은 애니메이션 코드에서 `src/deck/`로 옮긴 공통 틀이다(옮긴 직후 애니메이션 시험을 고치지 않고 통과). 계약 시험 132개(`tests/contracts/comicCommands·comicValidate·comicFile.spec.ts`: 슬라이드 명령 20개가 짝이 없는 작품에서 슬라이드 저장소와 같은 결과, 짝이 있는 작품에서 결과가 검사를 통과하고 한 번에 되돌아감, 새 명령 2개와 실패 입력, §4 짝 맞추기 표의 줄마다 한 개 이상, 거부 입력 28종, 원본 왕복·세 편집기 형식 구분·손상 파일 14종, 쪽 수와 칸 자리의 식)와 저장소 시험 6개(`tests/e2e/comicStorage.spec.ts`) | 쓰기 오류 주입 시험 |
 | K4 넷째 타일·작품 목록·편집 화면 연결 | `StartScreen`·`App.tsx`·`currentProject.ts`·`Icon`·CSS, `ComicApp`·`ComicHome`·`ComicEditor`, 공통 틀 `DeckApp`·`DeckHome`(애니메이션의 목록·진입 화면도 이 틀을 쓴다), §9의 선택 인자 넷. 타일 4개가 1280·1024·700 너비에서 화면 안에 있다 | — |
 | K5 만화 화면 | 그림 묶음 21개(`scripts/make-comic-assets.mjs`, 한 장에 늘어놓아 확인), `ComicPanel`, 말풍선 넣기와 내용 전체를 고른 입력 상태, 끄는 동안 짝 함께 그리기, 칸 목록 쪽 배지, `ComicReader`. 시험(`tests/e2e/comic.spec.ts` 13개): 지연 로딩, 말풍선 넣기·되돌리기(대사 한 번, 말풍선 한 번), 말풍선을 끌 때와 글씨를 끌 때 둘이 함께 움직임(끄는 동안 조작 레이어에 글씨가 그려짐), 지우기·복제, 효과 그림·효과 글씨·칸 배치, 쪽 배지, 만화 보기(쪽 넘기기·칸 누르기·단축키 차단), 저장·새로고침 복원·최근 작품 배지, 원본 왕복과 형식 구분, 내려받기 창의 형식 둘, 그림 묶음 로딩 실패, 둘째 탭 읽기 전용 | 사람이 써 보는 확인, 실제 터치 기기 |
 | K6 내보내기 | `composePage.ts`, `exportComic.ts`. 시험(`tests/e2e/comicExport.spec.ts` 5개): PDF의 쪽 수·A4 크기·방향·제목이 칸 배치와 일치(4칸 1쪽, 3칸 2쪽, 8칸에 9칸 2쪽), PNG가 2526×1785이고 칸 자리의 색이 그 칸의 배경색·테두리는 검정·바깥은 흰색, 지금 칸의 쪽이 나옴, 말풍선이 그림에 들어감, 내려받기를 누른 뒤의 이름 변경이 파일에 섞이지 않음, 취소와 사진 누락 | 인쇄, RAM 8GB PC |

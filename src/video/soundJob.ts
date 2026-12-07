@@ -20,6 +20,7 @@ const SILENCE = 0.003, PAD_FRAMES = Math.round(SOUND_RATE * 0.005), PEAK = 0.9;
 type SyncHandle = { write(data: Uint8Array, options: { at: number }): number; truncate(size: number): void; flush(): void; close(): void };
 
 // 앞뒤 무음을 자르고(여유 5ms) 봉우리를 PEAK로 맞춘다. 100ms보다 짧아지면 100ms를 남긴다. 소리가 없으면 null.
+// start: 원래 소리에서 남긴 부분이 시작하는 표본 번호(목소리 녹음은 이만큼 뒤에 넣어야 말한 자리에 맞는다).
 export function shapeSound(left: Float32Array, right: Float32Array) {
   const frames = left.length;
   const loud = (i: number) => Math.abs(left[i]) > SILENCE || Math.abs(right[i]) > SILENCE;
@@ -33,7 +34,7 @@ export function shapeSound(left: Float32Array, right: Float32Array) {
   let peak = 0; for (let i = 0; i < l.length; i++) peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
   const gain = PEAK / peak;
   for (let i = 0; i < l.length; i++) { l[i] *= gain; r[i] *= gain; }
-  return { left: l, right: r };
+  return { left: l, right: r, start };
 }
 
 async function readFacts(file: Blob) {
@@ -77,7 +78,8 @@ async function store(id: string, bytes: Uint8Array) {
   }
 }
 
-export async function importSoundFile(file: Blob, isCancelled: () => boolean): Promise<UserSound> {
+// leadMs: 앞에서 잘라 낸 무음 길이(2026-12-05 목소리 녹음). 소리 정보(UserSound)에는 넣지 않는다.
+export async function importSoundFile(file: Blob, isCancelled: () => boolean): Promise<{ sound: UserSound; leadMs: number }> {
   const facts = await readFacts(file);
   const frames = Math.ceil(facts.seconds * SOUND_RATE);
   const left = new Float32Array(frames), right = new Float32Array(frames);
@@ -91,5 +93,5 @@ export async function importSoundFile(file: Blob, isCancelled: () => boolean): P
   const bytes = encodeWav(shaped.left, shaped.right, facts.channels);
   const id = await soundId(bytes as BufferSource);
   await store(id, bytes);
-  return { id, byteLength: bytes.length, durationMs: Math.round((shaped.left.length / SOUND_RATE) * 1000), channels: facts.channels };
+  return { sound: { id, byteLength: bytes.length, durationMs: Math.round((shaped.left.length / SOUND_RATE) * 1000), channels: facts.channels }, leadMs: Math.round((shaped.start / SOUND_RATE) * 1000) };
 }

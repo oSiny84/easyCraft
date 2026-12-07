@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createAssetStore } from '../assets/assetStore';
 import { Icon } from '../components/Icon';
+import { LIMITS } from '../domain/limits';
+import { copyTitle } from '../domain/project';
 import type { Failure, Project } from '../domain/types';
 import { downloadName } from '../storage/fileName';
 import { withExclusiveCatalog, type LockNames } from '../storage/locks';
 import type { AssetResolver } from '../storage/projectFile';
-import type { DeckOpenResult, DeckSummaryBase } from './deckDatabase';
+import type { DeckOpenResult, DeckSaveExtras, DeckSaveResult, DeckSummaryBase } from './deckDatabase';
 
 export type DeckHomeConfig<P extends Project, S extends DeckSummaryBase> = {
   // 화면 구분용 CSS 이름, 상단 이름, 목록 제목, 빈 목록 안내, 다른 탭이 열고 있을 때의 안내.
@@ -16,6 +18,8 @@ export type DeckHomeConfig<P extends Project, S extends DeckSummaryBase> = {
   fileTestId: string; extension: string;
   locks: LockNames;
   list: () => Promise<S[]>; open: (projectId: string) => Promise<DeckOpenResult<P>>; remove: (projectId: string) => Promise<void>; removeOrphans: () => Promise<number>;
+  // 작품 복제(2026-12-05)에 쓰는 저장. 편집기의 자동 저장과 같은 함수다.
+  save: (project: P, resolve: AssetResolver, extras: DeckSaveExtras) => Promise<DeckSaveResult>;
   // 목록을 열 때 고아 사진과 함께 치울 것(애니메이션의 내보내기 임시 파일).
   cleanup?: () => Promise<unknown>;
   serialize: (project: P, resolve: AssetResolver) => Promise<{ ok: true; blob: Blob } | Failure>;
@@ -61,6 +65,17 @@ export function DeckHome<P extends Project, S extends DeckSummaryBase>({ config,
     const result = await config.serialize(opened.project, store.resolve);
     if (result.ok) download(result.blob, downloadName(opened.project.title, config.extension)); else setStatus(result.message);
   }
+  // 작품 복제(2026-12-05): 새 번호·"사본" 이름으로 저장한다. 사진은 두 작품이 함께 쓴다(지울 때는 어느 작품도 쓰지 않는 사진만 지운다).
+  async function duplicate(summary: S) {
+    const opened = await config.open(summary.projectId);
+    if (!opened.ok) { setStatus(opened.message); return; }
+    const time = new Date().toISOString();
+    const copy: P = { ...opened.project, id: crypto.randomUUID(), revision: 0, title: copyTitle(opened.project.title, LIMITS.titleCodePoints), createdAt: time, updatedAt: time };
+    const saved = await config.save(copy, createAssetStore(opened.assets).resolve, { thumbnail: summary.thumbnail ? { blob: summary.thumbnail, revision: 0 } : undefined });
+    if (!saved.ok) { setStatus(saved.message); return; }
+    setStatus(`"${copy.title}"을(를) 만들었어요.`);
+    await refresh();
+  }
   async function remove(summary: S) {
     const result = await withExclusiveCatalog(() => config.remove(summary.projectId), config.locks);
     setRemoving(null);
@@ -92,6 +107,7 @@ export function DeckHome<P extends Project, S extends DeckSummaryBase>({ config,
             <small>{config.describe(summary)} · {new Date(summary.updatedAt).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })}</small>
           </div>
           <div className="work-actions">
+            <button aria-label={`${summary.title} 복제`} title="복제(사본 만들기)" onClick={() => void duplicate(summary)}><Icon name="duplicate" size={16} /></button>
             <button aria-label={`${summary.title} 원본 내려받기`} title="원본 내려받기" onClick={() => void downloadOriginal(summary)}><Icon name="download" size={16} /></button>
             <button aria-label={`${summary.title} 지우기`} title="이 컴퓨터에서 지우기" onClick={() => setRemoving(summary)}><Icon name="trash" size={16} /></button>
           </div>

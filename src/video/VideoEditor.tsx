@@ -58,6 +58,8 @@ const PANEL_MIN_WINDOW = 1200;
 const ACCEPT = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm';
 const SOUND_ACCEPT = 'audio/*,.mp3,.wav,.ogg,.oga,.flac,.m4a,.aac,.webm';
 const HEX_ID = /^[0-9a-f]{64}$/;
+// 목소리 녹음의 최대 길이. 효과음 한도(15초)보다 조금 짧게 끊어 녹음기가 늦게 멈춰도 한도를 넘지 않게 한다.
+const RECORD_MAX_MS = 14_500;
 const SAVE_LABEL: Record<SaveState, string> = { saved: '저장됨', dirty: '변경 있음', saving: '저장 중…', failed: '저장 실패' };
 export const isUntouchedVideo = (project: VideoProject) => project.revision === 0 && !project.clips.length && !project.overlays.length;
 
@@ -509,6 +511,71 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
       run({ type: 'addSound', soundId: item.id, startMs, volume: 1, userSound: { id: item.id, byteLength: item.byteLength, durationMs: item.durationMs, channels: item.channels } });
     });
   }
+  // 목소리 녹음(2026-12-05). 재생 막대 자리부터 영상을 소리 없이 재생하는 동안 마이크 소리를 녹음한다.
+  // 멈추거나 재생이 멈추거나 14.5초가 되면 끝낸다(효과음 한도 15초). 녹음은 소리 가져오기(앞뒤 무음 자르기)를 거쳐 내 효과음이 되고,
+  // 앞에서 잘라 낸 무음만큼 뒤, 곧 말을 시작한 자리에 넣는다. 녹음 파일은 이 컴퓨터에만 남는다.
+  const recorder = useRef<{ media: MediaRecorder; stream: MediaStream; startMs: number; timer: number; chunks: Blob[] } | null>(null);
+  const [recordingSec, setRecordingSec] = useState<number | null>(null);
+  async function startRecording() {
+    if (recorder.current || readOnly) return;
+    const length = totalMs(store.getProject().clips);
+    if (!length) { setStatus('영상을 먼저 넣어 주세요.'); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { setStatus('이 브라우저에서는 녹음할 수 없어요. Chrome이나 Edge를 써 주세요.'); return; }
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch { setStatus('마이크를 쓸 수 없어요. 마이크가 연결돼 있는지, 주소창 옆에서 마이크를 허용했는지 확인해 주세요.'); return; }
+    if (recorder.current) { stream.getTracks().forEach(track => track.stop()); return; }
+    const player = preview.current;
+    player?.pause();
+    // 재생 막대가 끝에 있으면 재생이 처음부터 다시 시작하므로 녹음 자리도 처음으로 잡는다.
+    const at = player?.state.timeMs ?? 0;
+    const startMs = at >= length - 1 ? 0 : Math.floor(at);
+    if (startMs === 0 && at > 0) await player?.seek(0);
+    const media = new MediaRecorder(stream); const chunks: Blob[] = [];
+    media.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+    media.start();
+    player?.setSilent(true);
+    void player?.play();
+    const began = performance.now();
+    const timer = window.setInterval(() => {
+      const elapsed = performance.now() - began;
+      setRecordingSec(Math.floor(elapsed / 1000));
+      // 작품 끝까지 재생했거나 재생을 멈췄으면 녹음도 끝낸다(재생 시작을 기다리는 처음 0.5초는 빼고 본다).
+      if (elapsed >= RECORD_MAX_MS || (elapsed > 500 && !preview.current?.state.playing)) stopRecordingRef.current(false);
+    }, 200);
+    recorder.current = { media, stream, startMs, timer, chunks };
+    setRecordingSec(0);
+    setStatus('녹음하고 있어요. 다 말했으면 녹음 멈추기를 눌러 주세요.');
+  }
+  // discard: 화면을 떠날 때처럼 녹음을 버린다.
+  function stopRecording(discard: boolean) {
+    const current = recorder.current;
+    if (!current) return;
+    recorder.current = null; window.clearInterval(current.timer); setRecordingSec(null);
+    preview.current?.pause(); preview.current?.setSilent(false);
+    current.media.onstop = discard ? null : () => void saveRecording(new Blob(current.chunks, { type: current.media.mimeType }), current.startMs);
+    current.media.stop();
+    current.stream.getTracks().forEach(track => track.stop());
+  }
+  const stopRecordingRef = useRef(stopRecording);
+  stopRecordingRef.current = stopRecording;
+  useEffect(() => () => stopRecordingRef.current(true), []);
+  async function saveRecording(blob: Blob, startMs: number) {
+    setStatus('녹음한 소리를 넣고 있어요…');
+    const result = await importSound(blob);
+    if (!result.ok) { setStatus(result.code === 'ASSET_INVALID' ? '목소리가 녹음되지 않았어요. 마이크를 확인하고 다시 녹음해 주세요.' : result.message); return; }
+    const item = await addLibrarySound(result.sound).catch(() => null);
+    await reloadSoundLibrary();
+    if (!item) { setStatus('녹음한 소리를 넣지 못했어요.'); return; }
+    const length = totalMs(store.getProject().clips);
+    if (readOnly || !length) { setStatus('내 효과음에 넣었어요.'); return; }
+    const at = Math.floor(Math.min(startMs + result.leadMs, length - 1));
+    const done = run({ type: 'addSound', soundId: item.id, startMs: at, volume: 1, userSound: { id: item.id, byteLength: item.byteLength, durationMs: item.durationMs, channels: item.channels } });
+    if (!done.ok) return;
+    // 녹음을 시작한 자리로 돌아가 바로 들어 볼 수 있게 한다.
+    seek(startMs);
+    setStatus(`녹음한 소리를 넣었어요(${item.name}). 재생해서 들어 보세요.`);
+  }
   // 소리 파일 하나를 가져와 보관함에 넣고, 편집할 수 있고 영상이 있으면 재생 막대 위치에 넣는다.
   async function importSoundFile(file: File, label: string): Promise<boolean> {
     const result = await importSound(file);
@@ -751,7 +818,8 @@ export function VideoEditor({ value, builtins, initialNote, initiallySaved, onHo
     ? <MemePanel memes={builtins?.memes ?? null} disabled={readOnly} onAdd={item => addMeme(item)}
       mine={{ memes: library, busy: memeBusyState, onAdd: meme => addMeme({ ...meme, userMeme: meme }), onRemove: id => void removeMine(id), onChooseFile: () => memeInput.current?.click(), onPaste: () => void pasteFromClipboard(), onSearch: requestSearch }} />
     : <SoundPanel audio={project.audio} music={builtins?.music ?? null} sfx={builtins?.sfx ?? null} library={soundLibrary} disabled={readOnly} onChange={changeAudio} onAddSound={addSound}
-      onImport={() => soundInput.current?.click()} onAddLibrary={addLibrarySoundToWork} onRemoveLibrary={item => void removeSoundFromLibrary(item)} onSearch={searchSounds} />;
+      onImport={() => soundInput.current?.click()} onAddLibrary={addLibrarySoundToWork} onRemoveLibrary={item => void removeSoundFromLibrary(item)} onSearch={searchSounds}
+      recording={recordingSec} onRecord={() => void startRecording()} onStopRecord={() => stopRecording(false)} />;
 
   // 끌어다 놓은 파일: 그림은 내 밈으로, 나머지는 영상으로 넣는다.
   return <div className="app video-app" onDragOver={event => event.preventDefault()} onDrop={event => {

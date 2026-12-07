@@ -3,7 +3,7 @@ import { DeckHome, type DeckHomeConfig } from '../deck/DeckHome';
 import type { DeckHomeProps } from '../deck/DeckApp';
 import type { AnimationProject, AnimationSummary } from '../domain/animationTypes';
 import { ANIMATION_LOCKS } from '../storage/locks';
-import { deleteAnimationProject, listAnimationSummaries, openAnimationProject, removeOrphanAnimationAssets } from './animationDatabase';
+import { deleteAnimationProject, listAnimationSummaries, openAnimationProject, removeOrphanAnimationAssets, saveAnimationProject } from './animationDatabase';
 import { ANIMATION_EXTENSION, serializeAnimation } from './animationFile';
 import { clearExportFiles } from './exportFiles';
 import { formatLength } from './frameTimes';
@@ -13,7 +13,7 @@ const CONFIG: DeckHomeConfig<AnimationProject, AnimationSummary> = {
   emptyNote: '아직 만든 애니메이션이 없어요. 새 작품을 만들어 보세요.',
   busyNote: '다른 탭에서 애니메이션 작품을 열고 있어요. 그 탭을 닫은 뒤 다시 지워 주세요.',
   fileTestId: 'open-animation-file', extension: ANIMATION_EXTENSION, locks: ANIMATION_LOCKS,
-  list: listAnimationSummaries, open: openAnimationProject, remove: deleteAnimationProject, removeOrphans: removeOrphanAnimationAssets,
+  list: listAnimationSummaries, open: openAnimationProject, remove: deleteAnimationProject, removeOrphans: removeOrphanAnimationAssets, save: saveAnimationProject,
   // 내보내기 임시 파일도 함께 치운다.
   cleanup: clearExportFiles,
   serialize: serializeAnimation,

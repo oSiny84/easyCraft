@@ -26,7 +26,11 @@ export type Command =
   | { type: 'resizeText'; slideId: string; elementId: string; x: number; y: number; width: number; fontSize: number }
   | { type: 'reorderElement'; slideId: string; elementId: string; toIndex: number }
   | { type: 'duplicateElement'; slideId: string; elementId: string }
-  | { type: 'deleteElement'; slideId: string; elementId: string };
+  | { type: 'deleteElement'; slideId: string; elementId: string }
+  // 2026-12-05: 복사해 둔 요소를 이 장의 맨 앞에 붙여 넣는다(새 id). pairs는 만화가 말풍선 짝을 다시 맺는 데 쓰는 [그림, 글씨] 순번이고 슬라이드는 쓰지 않는다.
+  | { type: 'pasteElements'; slideId: string; elements: SlideElement[]; pairs?: [number, number][] }
+  // 2026-12-05: 그림 좌우 뒤집기. false면 flipX 키를 지운다.
+  | { type: 'setImageFlip'; slideId: string; elementId: string; flipX: boolean };
 
 export type Applied = { ok: true; content: ProjectContent; slideId: string | null; changed: boolean };
 export type ApplyContext = { newId: () => string };
@@ -246,6 +250,34 @@ export function applyCommand(content: ProjectContent, command: Command, context:
       if (!slide) return noSlide();
       if (!slide.elements.some(item => item.id === command.elementId)) return noElement();
       return { ok: true, content: replaceSlide(content, { ...slide, elements: slide.elements.filter(item => item.id !== command.elementId) }), slideId: slide.id, changed: true };
+    }
+    case 'pasteElements': {
+      const slide = findSlide(command.slideId);
+      if (!slide) return noSlide();
+      if (!Array.isArray(command.elements) || !command.elements.length) return invalid('붙여 넣을 요소가 없어요.');
+      // 사진 자료는 붙여 넣는 작품에 이미 있어야 한다(같은 작품 안에서만 붙여 넣는다). 하나라도 틀리면 아무것도 넣지 않는다.
+      const pasted: SlideElement[] = [];
+      for (const element of command.elements) {
+        if (!element || typeof element !== 'object') return invalid('요소 형식이 올바르지 않아요.');
+        const copy = { ...element, id: context.newId() } as SlideElement;
+        const problem = checkElement(copy, content.assetManifest);
+        if (problem) return problem;
+        pasted.push(copy);
+      }
+      const next = replaceSlide(content, { ...slide, elements: [...slide.elements, ...pasted] });
+      return checkCounts(next.slides) ?? { ok: true, content: next, slideId: slide.id, changed: true };
+    }
+    case 'setImageFlip': {
+      const slide = findSlide(command.slideId);
+      if (!slide) return noSlide();
+      const element = slide.elements.find(item => item.id === command.elementId);
+      if (!element) return noElement();
+      if (element.type !== 'image') return invalid('사진이 아닌 요소예요.');
+      if (typeof command.flipX !== 'boolean') return invalid('사진 뒤집기 값이 올바르지 않아요.');
+      if (command.flipX === (element.flipX === true)) return unchanged(content, slide.id);
+      const { flipX: _flipX, ...plain } = element;
+      const next: ImageElement = command.flipX ? { ...plain, flipX: true } : plain;
+      return { ok: true, content: replaceSlide(content, { ...slide, elements: slide.elements.map(item => item === element ? next : item) }), slideId: slide.id, changed: true };
     }
     default: return invalid('알 수 없는 명령이에요.');
   }

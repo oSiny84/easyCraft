@@ -22,7 +22,7 @@
 | 기능 | 저장 필드 | 명령 | 어린이의 조작 | 출력·표시 규칙 |
 |---|---|---|---|---|
 | 셋째 타일·작품 목록 | AnimationSummary, 기억 값 종류 `'animation'` | — | 타일, 작품 카드, 새 작품 | §6 시작 화면 |
-| 그리기·요소·글씨·사진·배경 | Slide(슬라이드 계약 §2) | 슬라이드 명령 18개 | 슬라이드와 같다 | 슬라이드 계약 §3·§8 |
+| 그리기·요소·글씨·사진·배경 | Slide(슬라이드 계약 §2) | 슬라이드 명령 20개 | 슬라이드와 같다 | 슬라이드 계약 §3·§8 |
 | 다음 장 만들기 | slides, holds | duplicateSlide | + 타일 | §4 holds 맞추기 |
 | 빈 장 추가 | slides | addSlide(지금 장 뒤) | 장 메뉴 | — |
 | 양파 껍질 | (문서 아님) | — | 겹쳐 보기 켜기/끄기 | §8 양파 껍질 |
@@ -83,7 +83,7 @@ dispatch(projectId, expectedRevision, command)의 성공·실패 형태, revisio
 
 | 명령 | 입력 | 추가 실패 조건 | 취소 단위 | 결과 slideId |
 |---|---|---|---|---|
-| 슬라이드 명령 18개 | 슬라이드 계약 §4 | 같다 | 같다 | 같다 |
+| 슬라이드 명령 20개 | 슬라이드 계약 §4 | 같다 | 같다 | 같다 |
 | setAnimation | fps, musicId, musicVolume 중 바꿀 것(하나 이상) | 허용값 아님, 바꿀 것이 하나도 없음(INVALID_VALUE) | 설정 1회 | null(지금 장 유지) |
 | setFrameHold | slideId, hold(1·2·4) | 장 없음, 단계 밖 값(INVALID_VALUE). 1이면 holds에서 뺀다 | 고르기 1회 | 그 장 |
 
@@ -270,7 +270,7 @@ PPT·PDF 출력은 슬라이드 계약 §8과 같다. 장마다 한 페이지이
 
 | 단계 | 구현한 것과 확인 | 미룬 것·미확인 |
 |---|---|---|
-| A3 문서·명령·저장·원본 파일 | `src/domain/animation*.ts`, `src/commands/animationApply.ts`, `src/state/animationStore.ts`, `src/animation/animationDatabase.ts`·`animationFile.ts`·`frameTimes.ts`. 계약 시험 101개(`tests/contracts/animationCommands·animationValidate·animationFile.spec.ts`: 슬라이드 명령 18개가 슬라이드 저장소와 같은 결과, 새 명령 2개, holds 맞추기, 거부 입력 28종, 원본 왕복·형식 구분·손상 파일 14종)와 저장소 시험 6개(`tests/e2e/animationStorage.spec.ts`). 슬라이드 쪽 변경은 `export` 낱말 5곳과 `ANIMATION_LOCKS` 한 줄뿐임을 `git status`로 확인 | 쓰기 오류 주입 시험은 슬라이드 저장소 것만 있다(애니메이션은 검사 실패·사진 누락·오래된 revision만 시험) |
+| A3 문서·명령·저장·원본 파일 | `src/domain/animation*.ts`, `src/commands/animationApply.ts`, `src/state/animationStore.ts`, `src/animation/animationDatabase.ts`·`animationFile.ts`·`frameTimes.ts`. 계약 시험 101개(`tests/contracts/animationCommands·animationValidate·animationFile.spec.ts`: 슬라이드 명령 20개가 슬라이드 저장소와 같은 결과, 새 명령 2개, holds 맞추기, 거부 입력 28종, 원본 왕복·형식 구분·손상 파일 14종)와 저장소 시험 6개(`tests/e2e/animationStorage.spec.ts`). 슬라이드 쪽 변경은 `export` 낱말 5곳과 `ANIMATION_LOCKS` 한 줄뿐임을 `git status`로 확인 | 쓰기 오류 주입 시험은 슬라이드 저장소 것만 있다(애니메이션은 검사 실패·사진 누락·오래된 revision만 시험) |
 | A4 편집 화면 틀·시작 화면 | `Editor`를 `src/app/Editor.tsx`로 옮긴 직후 슬라이드 e2e 8개 파일과 `video.spec.ts`·`probe.spec.ts`(121개)가 고치지 않고 통과했고, 선택 인자를 연 뒤 전체 시험이 통과했다. 셋째 타일, `AnimationApp`·`AnimationHome`·`AnimationEditor`, 기억 값 종류 `'animation'`. `AnimationStore`는 형 변환 없이 `Editor`의 저장소 자리에 들어간다(`tsc` 통과) | — |
 | A5 애니메이션 화면 | `AnimationPanel`, 장 메뉴·배지, `OnionSkin`, `AnimationPlayer`·`previewCache`. 시험(`tests/e2e/animation.spec.ts` 12개): + 타일 복사와 되돌리기, 저장·새로고침 복원, 목록 분리, 원본 왕복과 형식 구분, 그리기·끌기, 패널, 없는 음악, 길게 보이기·빈 장, 양파 껍질(깔린 자리의 색이 흰 바탕 위 검정 35%이고 `renderSlide` 결과에는 없음), 재생(초당 2장에서 장이 바뀐 시각이 0.5·1.5·2.0·2.5초에서 −0.25~+0.15초 안, 반복, 멈춘 장으로 복귀, 재생 중 단축키 차단), 둘째 탭 읽기 전용. 300획 장을 복사한 장에서 양파 껍질을 켠 채 끌 때 프레임 간격 p95 16.8ms(개발 PC, 끈 슬라이드 측정값과 같다) | 재생 중 음악이 실제로 들리는지는 자동으로 확인하지 않았다. 실제 터치 기기 미확인 |
 | A6 MP4 | `src/animation/exportAnimation.ts`(메인), `src/video/animationJob.ts`(Worker), `mediaWorker.ts`의 작업 종류, `exportFiles.ts`. 시험(`tests/e2e/animationExport.spec.ts` 5개, 번들 Chromium): 20프레임 작품의 패킷 20개·길이 0.833초·1920×1080·AAC, 각 장의 첫·마지막 프레임 색이 그 장의 `renderSlide` 색과 일치, moov가 mdat 앞, 음악이 없으면 소리 크기 0·있으면 0.01 초과, 초당 2장으로 바꾸면 60프레임 2.5초, 취소 뒤 내려받기 없음·임시 파일 없음·다시 받기, 출력 중 이름 변경·장 삭제가 파일에 섞이지 않음, 없는 음악은 ASSET_MISSING. 영상 내보내기 시험은 고치지 않고 통과 | Windows 미디어 플레이어·YouTube, 하드웨어 인코더(Chrome·Edge)에서의 제품 경로 출력, 긴 작품(4,800프레임)의 제품 경로 시간은 재지 않았다(A2 시험 페이지 수치만 있다). 다른 탭이 내보내기를 시작하면 이 탭이 방금 내려준 임시 파일을 지울 수 있다(내려받기는 그 전에 끝나는 것이 보통이라 받아들였다) |

@@ -55,9 +55,10 @@ function LengthLimitDialog({ limit, onSave, onClose }: { limit: LengthLimit; onS
   </div></div>;
 }
 
-type Props = { note?: string; onStart: () => void; onNew: () => void; onOpen: (projectId: string) => void; onFile: (file: File) => void; onDownload: (projectId: string) => Promise<string | null> };
+type Props = { note?: string; onStart: () => void; onNew: () => void; onOpen: (projectId: string) => void; onFile: (file: File) => void; onDownload: (projectId: string) => Promise<string | null>;
+  onDuplicate: (projectId: string, thumbnail: Blob | null) => Promise<{ ok: true; title: string } | { ok: false; message: string }> };
 
-export function VideoHome({ note, onStart, onNew, onOpen, onFile, onDownload }: Props) {
+export function VideoHome({ note, onStart, onNew, onOpen, onFile, onDownload, onDuplicate }: Props) {
   const [summaries, setSummaries] = useState<VideoProjectSummary[]>();
   const [status, setStatus] = useState(note ?? '');
   const [removing, setRemoving] = useState<VideoProjectSummary | null>(null);
@@ -75,6 +76,12 @@ export function VideoHome({ note, onStart, onNew, onOpen, onFile, onDownload }: 
   async function download(summary: VideoProjectSummary) {
     const problem = await onDownload(summary.projectId);
     if (problem) setStatus(problem);
+  }
+  async function duplicate(summary: VideoProjectSummary) {
+    const made = await onDuplicate(summary.projectId, summary.thumbnail);
+    if (!made.ok) { setStatus(made.message); return; }
+    setStatus(`"${made.title}"을(를) 만들었어요.`);
+    await refresh();
   }
   async function remove(summary: VideoProjectSummary) {
     const result = await withExclusiveCatalog(() => deleteVideoProject(summary.projectId), VIDEO_LOCKS);
@@ -107,6 +114,7 @@ export function VideoHome({ note, onStart, onNew, onOpen, onFile, onDownload }: 
             <small>{formatDuration(summary.durationMs)} · {new Date(summary.updatedAt).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })}</small>
           </div>
           <div className="work-actions">
+            <button aria-label={`${summary.title} 복제`} title="복제(사본 만들기)" onClick={() => void duplicate(summary)}><Icon name="duplicate" size={16} /></button>
             <button aria-label={`${summary.title} 원본 내려받기`} title="원본 내려받기" onClick={() => void download(summary)}><Icon name="download" size={16} /></button>
             <button aria-label={`${summary.title} 지우기`} title="이 컴퓨터에서 지우기" onClick={() => setRemoving(summary)}><Icon name="trash" size={16} /></button>
           </div>

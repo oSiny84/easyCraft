@@ -3,6 +3,8 @@
 // 내장 밈·소리 목록(builtins.ts)을 먼저 읽는다. 문서 검사가 그 목록으로 밈·음악 ID를 확인하기 때문이다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { remember } from '../app/currentProject';
+import { copyTitle } from '../domain/project';
+import { VIDEO_LIMITS } from '../domain/videoLimits';
 import { createVideoProject, EMPTY_CATALOG } from '../domain/videoProject';
 import type { BuiltinCatalog, Orientation, VideoProject } from '../domain/videoTypes';
 import { createVideoStore } from '../state/videoStore';
@@ -10,7 +12,7 @@ import { acquireSession, VIDEO_LOCKS } from '../storage/locks';
 import { loadBuiltins, type Builtins } from './builtins';
 import { storeUserMeme, storeVerifiedMedia } from './mediaStore';
 import { storeVerifiedSound } from './soundStore';
-import { openVideoProject } from './videoDatabase';
+import { openVideoProject, saveVideoProject } from './videoDatabase';
 import { downloadOriginal, VideoEditor, type VideoSession } from './VideoEditor';
 import { deserializeVideoProject } from './videoFile';
 import { VideoHome } from './VideoHome';
@@ -77,6 +79,16 @@ export function VideoApp({ resumeId, onStart }: { resumeId: string | null; onSta
     const opened = await openVideoProject(projectId, catalog);
     return opened.ok ? downloadOriginal(opened.project) : opened.message;
   }, [catalog]);
+  // 작품 복제(2026-12-05): 문서만 새 번호·"사본" 이름으로 저장한다. 영상·밈·소리 바이트는 두 작품이 함께 쓴다
+  // (작품을 지우면 어느 작품도 쓰지 않는 바이트만 지운다, videoDatabase.ts removeOrphanMedia). 만든 이름이나 실패 안내를 돌려준다.
+  const duplicateSaved = useCallback(async (projectId: string, thumbnail: Blob | null): Promise<{ ok: true; title: string } | { ok: false; message: string }> => {
+    const opened = await openVideoProject(projectId, catalog);
+    if (!opened.ok) return opened;
+    const time = now();
+    const copy: VideoProject = { ...opened.project, id: newId(), revision: 0, title: copyTitle(opened.project.title, VIDEO_LIMITS.titleCodePoints), createdAt: time, updatedAt: time };
+    const saved = await saveVideoProject(copy, { thumbnail: thumbnail ? { blob: thumbnail, revision: 0 } : undefined });
+    return saved.ok ? { ok: true, title: copy.title } : saved;
+  }, [catalog]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -88,7 +100,7 @@ export function VideoApp({ resumeId, onStart }: { resumeId: string | null; onSta
 
   if (screen.kind === 'loading') return <p className="status" role="status">작품을 준비하고 있어요…</p>;
   if (screen.kind === 'home') return <><VideoHome key={screen.key} note={screen.note} onStart={() => { closeCurrent(); remember(null); onStart(); }} onNew={showNew}
-    onOpen={id => void openSaved(id, '저장된 작품을 열었어요.')} onFile={file => void openFile(file).then(problem => { if (problem) showHome(problem); })} onDownload={downloadSaved} />{chooser}</>;
+    onOpen={id => void openSaved(id, '저장된 작품을 열었어요.')} onFile={file => void openFile(file).then(problem => { if (problem) showHome(problem); })} onDownload={downloadSaved} onDuplicate={duplicateSaved} />{chooser}</>;
   return <><VideoEditor key={screen.key} value={screen.session} builtins={builtins ?? null} initialNote={screen.note} initiallySaved={screen.saved}
     onHome={() => showHome()} onNew={showNew} onOpenFile={openFile} />{chooser}</>;
 }

@@ -6,12 +6,18 @@ import { LIMITS } from '../domain/limits';
 import type { StrokeElement, TextAlign, TextElement } from '../domain/types';
 import { FONT_REGISTRY, hasBold, type FontId } from '../rendering/text/fonts';
 
-export type ElementActions = { duplicate: () => void; forward: () => void; backward: () => void; remove: () => void; canForward: boolean; canBackward: boolean };
+// flip은 그림을 골랐을 때만 있다(flipped: 지금 뒤집혀 있는지). copy·cut·paste는 요소 메뉴에만 나온다(2026-12-05).
+export type ElementActions = { duplicate: () => void; forward: () => void; backward: () => void; remove: () => void; canForward: boolean; canBackward: boolean;
+  flip?: () => void; flipped?: boolean; copy?: () => void; cut?: () => void; paste?: () => void; canPaste?: boolean };
 export type TextStylePatch = Partial<Pick<TextElement, 'fontId' | 'fontSize' | 'bold' | 'color' | 'align'>>;
 export type StrokeStylePatch = Partial<Pick<StrokeElement, 'color' | 'strokeWidth'>>;
 
 export const menuItems = (actions: ElementActions): MenuItem[] => [
+  ...(actions.copy ? [{ label: '복사 (Ctrl+C)', onSelect: actions.copy }] : []),
+  ...(actions.cut ? [{ label: '잘라내기 (Ctrl+X)', onSelect: actions.cut }] : []),
+  ...(actions.paste ? [{ label: '붙여넣기 (Ctrl+V)', disabled: !actions.canPaste, onSelect: actions.paste }] : []),
   { label: '복제', onSelect: actions.duplicate },
+  ...(actions.flip ? [{ label: '좌우 뒤집기', onSelect: actions.flip }] : []),
   { label: '앞으로', disabled: !actions.canForward, onSelect: actions.forward },
   { label: '뒤로', disabled: !actions.canBackward, onSelect: actions.backward },
   { label: '삭제', onSelect: actions.remove },
@@ -93,6 +99,7 @@ export function SelectionBar({ actions, textStyle, onStyle, strokeStyle, onStrok
     {strokeStyle && onStrokeStyle && <StrokeControls stroke={strokeStyle} onStroke={onStrokeStyle} />}
     {actions && <>
       <button aria-label="복제" title="복제" {...keepFocus} onClick={actions.duplicate}><Icon name="duplicate" size={18} />{text('복제')}</button>
+      {actions.flip && <button aria-label="좌우 뒤집기" title="좌우 뒤집기" aria-pressed={!!actions.flipped} {...keepFocus} onClick={actions.flip}><Icon name="flip" size={18} />{text('뒤집기')}</button>}
       <button aria-label="앞으로" title="앞으로" {...keepFocus} disabled={!actions.canForward} onClick={actions.forward}><Icon name="front" size={18} />{text('앞으로')}</button>
       <button aria-label="뒤로" title="뒤로" {...keepFocus} disabled={!actions.canBackward} onClick={actions.backward}><Icon name="backward" size={18} />{text('뒤로')}</button>
       <button aria-label="삭제" title="삭제" {...keepFocus} onClick={actions.remove}><Icon name="trash" size={18} />{text('삭제')}</button>

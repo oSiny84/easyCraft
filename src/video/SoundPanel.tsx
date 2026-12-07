@@ -47,9 +47,11 @@ type Props = {
   onImport: () => void; onAddLibrary: (item: LibrarySound) => void; onRemoveLibrary: (item: LibrarySound) => void;
   // 인터넷에서 찾기. 누르기 처리 안에서 불러야 새 탭이 막히지 않는다.
   onSearch: (query: string) => void;
+  // 목소리 녹음(2026-12-05). recording: 녹음 중이면 지난 초, 아니면 null.
+  recording: number | null; onRecord: () => void; onStopRecord: () => void;
 };
 
-export function SoundPanel({ audio, music, sfx, library, disabled, onChange, onAddSound, onImport, onAddLibrary, onRemoveLibrary, onSearch }: Props) {
+export function SoundPanel({ audio, music, sfx, library, disabled, onChange, onAddSound, onImport, onAddLibrary, onRemoveLibrary, onSearch, recording, onRecord, onStopRecord }: Props) {
   const { listening, listen, listenUser } = useListen();
   const [query, setQuery] = useState('');
   const levels = (label: string, value: Volume, key: 'originalVolume' | 'musicVolume') => <div className="level-group" role="group" aria-label={label}>
@@ -66,7 +68,11 @@ export function SoundPanel({ audio, music, sfx, library, disabled, onChange, onA
       </li>)}
     </ul>}
     <h3>내 효과음</h3>
-    <button className="outline" disabled={disabled} onClick={onImport}><Icon name="upload" size={18} />파일에서 가져오기</button>
+    {recording === null
+      ? <button className="outline" disabled={disabled} onClick={onRecord}><Icon name="mic" size={18} />목소리 녹음</button>
+      : <button className="primary recording-button" onClick={onStopRecord}><Icon name="stop" size={18} />녹음 멈추기 ({recording}초 / 15초)</button>}
+    <p className="panel-note">재생 막대 자리부터 영상이 소리 없이 흐르는 동안 말해요. 멈추면 말한 자리에 들어가요.</p>
+    <button className="outline" disabled={disabled || recording !== null} onClick={onImport}><Icon name="upload" size={18} />파일에서 가져오기</button>
     <p className="panel-note">MP3·WAV 같은 소리 파일(15초까지)을 넣어요. 파일을 화면에 끌어다 놓아도 돼요. 넣은 소리는 이 컴퓨터에 남아 다른 작품에서도 쓸 수 있어요.</p>
     <div className="sfx-search" role="search" aria-label="인터넷에서 효과음 찾기">
       <input className="panel-search" type="search" aria-label="찾을 효과음" placeholder="예: 폭발, 점프, 동전" maxLength={SOUND_SEARCH_MAX * 2} value={query}

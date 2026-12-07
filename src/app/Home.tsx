@@ -3,8 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { libraryUrl, loadTemplates, type TemplateItem } from '../assets/library';
 import { createAssetStore } from '../assets/assetStore';
 import { Icon } from '../components/Icon';
+import { LIMITS } from '../domain/limits';
+import { copyTitle } from '../domain/project';
 import type { ProjectSummary } from '../domain/types';
-import { deleteProject, listSummaries, openProject, removeOrphanAssets } from '../storage/database';
+import { deleteProject, listSummaries, openProject, removeOrphanAssets, saveProject } from '../storage/database';
 import { downloadName } from '../storage/fileName';
 import { withExclusiveCatalog } from '../storage/locks';
 import { serializeProject } from '../storage/projectFile';
@@ -48,6 +50,17 @@ export function Home({ note, onOpen, onNew, onFile, onTemplate, onStart }: Props
     const result = await serializeProject(opened.project, store.resolve);
     if (result.ok) download(result.blob, downloadName(opened.project.title, 'canvacraft')); else setStatus(result.message);
   }
+  // 작품 복제(2026-12-05): 새 번호·"사본" 이름으로 저장한다. 사진은 내용 해시가 곧 ID라 다시 쓰지 않고 두 작품이 함께 쓴다.
+  async function duplicate(summary: ProjectSummary) {
+    const opened = await openProject(summary.projectId);
+    if (!opened.ok) { setStatus(opened.message); return; }
+    const time = new Date().toISOString();
+    const copy = { ...opened.project, id: crypto.randomUUID(), revision: 0, title: copyTitle(opened.project.title, LIMITS.titleCodePoints), createdAt: time, updatedAt: time };
+    const saved = await saveProject(copy, createAssetStore(opened.assets).resolve, { thumbnail: summary.thumbnail ? { blob: summary.thumbnail, revision: 0 } : undefined });
+    if (!saved.ok) { setStatus(saved.message); return; }
+    setStatus(`"${copy.title}"을(를) 만들었어요.`);
+    await refresh();
+  }
   async function remove(summary: ProjectSummary) {
     const result = await withExclusiveCatalog(() => deleteProject(summary.projectId));
     setRemoving(null);
@@ -79,6 +92,7 @@ export function Home({ note, onOpen, onNew, onFile, onTemplate, onStart }: Props
             <small>{new Date(summary.updatedAt).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })}</small>
           </div>
           <div className="work-actions">
+            <button aria-label={`${summary.title} 복제`} title="복제(사본 만들기)" onClick={() => void duplicate(summary)}><Icon name="duplicate" size={16} /></button>
             <button aria-label={`${summary.title} 원본 내려받기`} title="원본 내려받기" onClick={() => void downloadOriginal(summary)}><Icon name="download" size={16} /></button>
             <button aria-label={`${summary.title} 지우기`} title="이 컴퓨터에서 지우기" onClick={() => setRemoving(summary)}><Icon name="trash" size={16} /></button>
           </div>

@@ -106,7 +106,7 @@ export async function exportPptx(snapshot: Project, resolve: BlobResolver, mode:
           if (element.type === 'image') {
             const blob = await resolve(element.assetId);
             if (!blob) return fail('ASSET_MISSING', '사진 자료를 찾을 수 없어요.');
-            page.addImage({ data: await toDataUrl(blob), x: inch(element.x), y: inch(element.y), w: inch(element.width), h: inch(element.height) });
+            page.addImage({ data: await toDataUrl(blob), x: inch(element.x), y: inch(element.y), w: inch(element.width), h: inch(element.height), ...(element.flipX ? { flipH: true } : {}) });
           } else if (element.type === 'text') {
             const layout = layoutText(element); const font = fontOf(element.fontId).pptx;
             page.addText(element.text, {

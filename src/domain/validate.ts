@@ -62,8 +62,10 @@ export function checkText(element: TextElement): Failure | null {
 }
 
 export function checkImage(element: ImageElement, manifest: readonly Asset[]): Failure | null {
-  const keys = onlyKeys(element, ['id', 'type', 'x', 'y', 'width', 'height', 'assetId'], '사진');
+  const keys = onlyKeys(element, ['id', 'type', 'x', 'y', 'width', 'height', 'assetId', 'flipX'], '사진');
   if (keys) return keys;
+  // 뒤집지 않은 그림은 키를 두지 않는다. false를 저장하면 앞 버전이 열 수 있는 작품까지 못 열게 된다.
+  if ('flipX' in element && element.flipX !== true) return invalid('사진 뒤집기 값이 올바르지 않아요.');
   if (!inRange(element.width, 1, LIMITS.imageWidthMax) || !inRange(element.height, 1, LIMITS.imageHeightMax)) return invalid('사진 크기가 허용 범위를 벗어났어요.');
   const asset = manifest.find(item => item.id === element.assetId);
   if (!asset) return fail('ASSET_MISSING', '사진 자료를 찾을 수 없어요.');

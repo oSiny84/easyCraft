@@ -7,7 +7,8 @@ import type { UserSound } from '../domain/videoTypes';
 import { hasRoomFor } from './mediaStore';
 import type { ImportReply, ImportRequest } from './mediaWorker';
 
-export async function importSound(file: Blob): Promise<{ ok: true; sound: UserSound } | Failure> {
+// leadMs: 앞에서 잘라 낸 무음 길이. 목소리 녹음이 말을 시작한 자리에 소리를 넣을 때 쓴다.
+export async function importSound(file: Blob): Promise<{ ok: true; sound: UserSound; leadMs: number } | Failure> {
   if (file.size === 0) return fail('ASSET_INVALID', '빈 파일이에요.');
   if (file.size > VIDEO_LIMITS.userSoundFileBytes) return fail('LIMIT_EXCEEDED', '소리 파일이 너무 커요. 20MB까지, 15초 이내의 효과음을 넣어 주세요.');
   // 저장하는 WAV는 15초 스테레오여도 3MB 이하다.
@@ -18,7 +19,7 @@ export async function importSound(file: Blob): Promise<{ ok: true; sound: UserSo
       worker.onmessage = (event: MessageEvent<ImportReply>) => {
         const reply = event.data;
         if (reply.type === 'progress') return;
-        resolve(reply.type === 'soundDone' ? { ok: true, sound: reply.sound } : reply.type === 'fail' ? fail(reply.code, reply.message) : fail('STORAGE_UNAVAILABLE', '소리를 넣지 못했어요.'));
+        resolve(reply.type === 'soundDone' ? { ok: true, sound: reply.sound, leadMs: reply.leadMs } : reply.type === 'fail' ? fail(reply.code, reply.message) : fail('STORAGE_UNAVAILABLE', '소리를 넣지 못했어요.'));
       };
       worker.onerror = () => resolve(fail('STORAGE_UNAVAILABLE', '소리를 넣지 못했어요. 새로고침한 뒤 다시 시도해 주세요.'));
       worker.postMessage({ type: 'importSound', file } satisfies ImportRequest);

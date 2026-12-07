@@ -23,7 +23,7 @@ export type ImportRequest = { type: 'import'; file: Blob; lengthLimit: LengthLim
 export type ImportReply =
   | { type: 'progress'; done: number; total: number }
   | { type: 'done'; media: Media; thumbnail: Blob | null }
-  | { type: 'soundDone'; sound: UserSound }
+  | { type: 'soundDone'; sound: UserSound; leadMs: number }
   | ExportDone
   | { type: 'fail'; code: ErrorCode; message: string; audioOnly?: boolean };
 
@@ -152,7 +152,7 @@ scope.onmessage = event => {
     return;
   }
   if (request.type === 'importSound') {
-    void importSoundFile(request.file, () => cancelled).then(sound => scope.postMessage({ type: 'soundDone', sound }), error => {
+    void importSoundFile(request.file, () => cancelled).then(({ sound, leadMs }) => scope.postMessage({ type: 'soundDone', sound, leadMs }), error => {
       if (error instanceof SoundStop) scope.postMessage({ type: 'fail', code: error.code, message: error.message });
       else scope.postMessage({ type: 'fail', code: 'STORAGE_UNAVAILABLE', message: '소리를 넣지 못했어요. 다시 시도해 주세요.' });
     });

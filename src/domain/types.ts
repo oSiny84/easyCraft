@@ -8,7 +8,8 @@ export type TextElement = {
   id: string; type: 'text'; x: number; y: number; width: number;
   text: string; fontId: string; fontSize: number; bold: boolean; color: string; align: TextAlign; lineHeight: number;
 };
-export type ImageElement = { id: string; type: 'image'; x: number; y: number; width: number; height: number; assetId: string };
+// flipX(2026-12-05): 좌우 뒤집기. 뒤집은 그림만 true로 저장하고 뒤집지 않은 그림은 키를 두지 않는다(v0.0.8 이하도 그 작품을 연다).
+export type ImageElement = { id: string; type: 'image'; x: number; y: number; width: number; height: number; assetId: string; flipX?: true };
 // points는 요소 내부 논리 좌표의 평탄 배열 [x0, y0, x1, y1, ...]이다.
 export type StrokeElement = { id: string; type: 'stroke'; x: number; y: number; points: number[]; color: string; strokeWidth: number };
 export type SlideElement = TextElement | ImageElement | StrokeElement;

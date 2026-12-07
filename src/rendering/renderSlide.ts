@@ -49,7 +49,12 @@ export async function renderSlide(slide: Slide, resolve: BlobResolver, scale = 2
     if (element.type === 'image') {
       const bitmap = await bitmapOf(element.assetId, resolve);
       if (!bitmap) return missing();
-      context.drawImage(bitmap, element.x, element.y, element.width, element.height);
+      if (element.flipX) {
+        // 좌우 뒤집은 그림: 그림 상자 오른쪽 끝을 원점으로 옮겨 가로를 뒤집어 그린다. 상자 자리는 그대로다.
+        context.save(); context.translate(element.x + element.width, element.y); context.scale(-1, 1);
+        context.drawImage(bitmap, 0, 0, element.width, element.height);
+        context.restore();
+      } else context.drawImage(bitmap, element.x, element.y, element.width, element.height);
       bitmap.close();
     } else if (element.type === 'stroke') drawStroke(context, element);
     else {

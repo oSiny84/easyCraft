@@ -20,7 +20,10 @@ const assetIdsOf = (slide: Slide) => {
 };
 
 const ElementView = memo(function ElementView({ element, image }: { element: SlideElement; image?: HTMLImageElement }) {
-  if (element.type === 'image') return <KonvaImage image={image} x={element.x} y={element.y} width={element.width} height={element.height} />;
+  // 좌우 뒤집은 그림은 상자 오른쪽 끝에서 가로로 -1배 그린다(renderSlide와 같은 자리).
+  if (element.type === 'image') return element.flipX
+    ? <KonvaImage image={image} x={element.x + element.width} y={element.y} width={element.width} height={element.height} scaleX={-1} />
+    : <KonvaImage image={image} x={element.x} y={element.y} width={element.width} height={element.height} />;
   if (element.type === 'stroke') return <Group x={element.x} y={element.y}>
     {element.points.length === 2
       ? <Circle x={element.points[0]} y={element.points[1]} radius={element.strokeWidth / 2} fill={element.color} />
